@@ -30,8 +30,13 @@ export function Card({ label, title, intro, right, children }: {
   );
 }
 
-/** Score parts, each 0 to 100, with their weights. */
-export function ScoreBars({ components, higherIsWorse }: { components: ScoreComponent[]; higherIsWorse: boolean }) {
+/** Score parts, each 0 to 100, with their weights, what each adds and what sits behind it. */
+export function ScoreBars({ components, higherIsWorse, score, exact }: {
+  components: ScoreComponent[];
+  higherIsWorse: boolean;
+  score: number;
+  exact: number | null;
+}) {
   return (
     <div className="pl-stack-xs">
       {components.map(c => {
@@ -40,7 +45,8 @@ export function ScoreBars({ components, higherIsWorse }: { components: ScoreComp
           <div key={c.name} className="pl-comp">
             <span>
               {c.name}
-              <span className="pl-meta"> · weight {c.weight}%</span>
+              <span className="pl-meta"> · weight {c.weight}%{c.contribution != null && ` · adds ${c.contribution.toFixed(1)}`}</span>
+              {c.detail && <><br /><span className="pl-caption">{c.detail}</span></>}
             </span>
             <span className={`pl-bar${warn ? ' pl-warn' : ''}`} aria-hidden="true">
               <span style={{ ['--pl-fill' as string]: `${c.suppressed ? 0 : c.score}%` }} />
@@ -51,6 +57,9 @@ export function ScoreBars({ components, higherIsWorse }: { components: ScoreComp
       })}
       {components.some(c => c.suppressed) && (
         <p className="pl-caption">Parts marked n/a have no data yet. Their weight is shared across the others.</p>
+      )}
+      {exact != null && (
+        <p className="pl-caption">Parts add up to {exact.toFixed(1)}, shown as {score}.</p>
       )}
     </div>
   );

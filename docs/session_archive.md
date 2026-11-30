@@ -4,6 +4,125 @@ Older session summaries moved out of `SMARTRISK_V2_BUILD.md`, which keeps only t
 
 ---
 
+### Session 31: November 16 to 17, 2026, Analytics Paging, Risk Evidence Upload, Workspace Clock, Public Incident Form
+
+Built on staging 532eea3. Delivered as 4 patches, applied in this order. Claude did not commit or push.
+
+**Completed:**
+
+**1. Analytics paging, app-font pick lists, incident owner from Taxonomy (`analytics-paging-picklist.patch`)**
+- The Correlation tables and the Activity feed page at 10 rows (`hooks/usePaged.ts`, `Pager` in `analytics/shared.tsx`, `ANALYTICS_PAGE_SIZE`).
+- New `components/ui/PickList.tsx`, a searchable list drawn by the app, because a native select popup cannot load Inter. It is used for incident Related risk and Owner.
+- The incident Owner comes from Taxonomy "Dept/Risk Owner" only. A legacy value is kept and shown as "(not in Taxonomy)".
+- The owner delete check counts active incidents (`assigned_to`) as well as risks, and `patch_lookups` now enforces it (422). `GET /lookups/usage` returns `count`, `risks` and `incidents`.
+- Checks: 117 pytest pass (6 new), ruff clean, lint (0 errors) and build pass, PickList and Pager checked in Playwright.
+
+**2. Risk evidence upload and preview (`risk-evidence-upload.patch`, migration 066)**
+- `066_risk_evidence` adds 6 nullable `evidence_*` columns to `risks`. `066_risk_evidence_bucket_supabase.sql` (Supabase only) creates the private bucket `risk-evidence` (10 MB, PDF, PNG, JPEG and WebP).
+- `POST` and `DELETE /risks/{id}/evidence` need `manage_risks`. `GET /risks/{id}/evidence/link` gives any risk-module member a 60-second signed link. The file type is checked from its first bytes, and there is one document per risk.
+- `risk_status.is_evidenced` now also needs a document on file. Existing evidenced controls show as Unevidenced until a file is attached.
+- The recycle bin keeps the file, restore reattaches it, and delete forever and the 30-day purge remove it. Each upload and removal writes an audit entry.
+- Frontend: `EvidenceField`, `EvidencePreviewModal`, a document line in the risk panel, and `pl-evd-` CSS.
+- Checks: 123 pytest pass (11 new), migration round trip 065 to 066 passes, the SQL is safe to rerun, ruff clean, lint and build pass. Real Supabase Storage was not tested.
+
+**3. Form scroll, workspace clock, incident link, no future dates (`form-scroll-greeting-tz-dates.patch`)**
+- The risk form no longer scrolls into a blank area. Cause: the evidence field's hidden `sr-only` input (absolutely positioned) was placed against the page, because `.content` had no `position`. `.content` now has `position: relative`.
+- New `services/clock.py` is the one workspace clock. `GET /home` returns `timezone`, `local_date` and `day_part`. Home uses them instead of the device clock, and the brief email greeting uses the same function. The bands are morning 00:00 to 11:59, afternoon 12:00 to 16:59 and evening 17:00 to 23:59. Saving Settings refreshes Home.
+- The public incident link header is solid Navy.
+- On the department link (`/submit/:token`), "Something that already happened" keeps the warning banner, hides the risk questions and shows an "Open the incident form" button. `incident_form_path` comes from the backend and is null when the incident module is off.
+- Future dates are blocked on screen and in the backend: risk `logged_at` and `control_last_tested`, incident `reported_at` and `incident_dt`, and the public incident `date_reported` and `incident_date`. The backend compares against the latest date anywhere on Earth (UTC+14). Target dates and token expiry stay open. The risk form's default "Date logged" now uses the device's local date.
+- Checks: 150 pytest pass (21 new), lint (0 errors) and build pass. The department link and the scroll fix were checked in a headless browser.
+
+**4. Public incident form in the Pulse skin (`public-incident-form-skin.patch`)**
+- `/external/incident` was rebuilt from the partner's mockup with pl- classes and a new `pl-ext-` section in `index.css`.
+- New `GET /external/severity/{id}` returns the workspace's severity levels with criteria text. It is read-only and falls back to the defaults without seeding. A submit with a severity outside that list gets a 422.
+- Public submissions take `title` and `impact_confidence`. On approval they carry over `title`, `impact_confidence` and `incident_dt` (date and time). The date and time were dropped before.
+
+**5. Public form subtitle (follow-up commit on staging, after ed4a030)**
+- The hardcoded "Risk & Compliance" line under the workspace name is gone. The department link shows the link's department (e.g. Finance), and the incident form shows only the workspace name. Frontend only: `src/pages/ExternalSubmit.tsx`, `src/pages/ExternalIncident.tsx`.
+- Claude committed and pushed this fix to staging at the user's request.
+- Checks: 157 pytest pass (7 new), lint (0 errors) and build pass. The page was checked at desktop and phone width in a headless browser.
+
+**Migrations:** 066 (`066_risk_evidence`), so the alembic head is 066. Supabase also needs `066_risk_evidence_bucket_supabase.sql`.
+
+**Files changed this session:**
+
+Backend: `alembic/versions/066_risk_evidence.py` (new), `alembic/versions/sql/066_risk_evidence.sql`, `066_risk_evidence_down.sql`, `066_risk_evidence_bucket_supabase.sql` (new), `app/api/v1/routes/external.py`, `app/api/v1/routes/lookup.py`, `app/api/v1/routes/risks.py`, `app/models/risk.py`, `app/schemas/external.py`, `app/schemas/home.py`, `app/schemas/incident.py`, `app/schemas/risk.py`, `app/schemas/submission.py`, `app/services/brief.py`, `app/services/clock.py` (new), `app/services/dashboard.py`, `app/services/evidence.py` (new), `app/services/external.py`, `app/services/help_registry.py`, `app/services/home.py`, `app/services/incident_severity.py`, `app/services/lookup.py`, `app/services/pdf_report.py`, `app/services/pptx_report.py`, `app/services/recycle.py`, `app/services/report.py`, `app/services/risk.py`, `app/services/risk_status.py`, `app/services/submission.py`, `tests/test_external_incident_form.py` (new), `tests/test_lookup_owner_usage.py` (new), `tests/test_risk_evidence.py` (new), `tests/test_submit_incident_link.py` (new), `tests/test_ui_step7_reports.py`, `tests/test_workspace_clock.py` (new)
+
+Frontend: `src/components/analytics/ActivityTab.tsx`, `src/components/analytics/CorrelationTab.tsx`, `src/components/analytics/shared.tsx`, `src/components/home/SkyHero.tsx`, `src/components/home/links.ts`, `src/components/incidents/IncidentForm.tsx`, `src/components/risks/EvidenceField.tsx` (new), `src/components/risks/EvidencePreviewModal.tsx` (new), `src/components/risks/RiskForm.tsx`, `src/components/risks/RiskPanel.tsx`, `src/components/settings/LookupEditor.tsx`, `src/components/ui/PickList.tsx` (new), `src/hooks/usePaged.ts` (new), `src/hooks/useSettings.ts`, `src/index.css`, `src/pages/ExternalIncident.tsx`, `src/pages/ExternalSubmit.tsx`, `src/pages/Home.tsx`, `src/pages/RiskFormPage.tsx`, `src/services/lookups.ts`, `src/services/risks.ts`, `src/types/home.ts`, `src/types/risk.ts`, `src/utils/constants.ts`, `src/utils/evidence.ts` (new), `src/utils/incidentDisplay.ts`, `src/utils/riskForm.ts`
+
+Docs: `docs/SMARTRISK_V2_BUILD.md`, `docs/SMARTRISK_V2_DECISIONS.md`, `docs/session_archive.md`
+
+**Status:** All 4 patches checked together on a fresh checkout of 532eea3 (157 pytest pass, lint 0 errors, build passes). The user pushed them to staging in ed4a030. The subtitle fix (item 5) followed as a separate commit.
+
+**Incomplete (first tasks next session):**
+1. On Supabase staging, run `066_risk_evidence.sql`, then `066_risk_evidence_bucket_supabase.sql`, and check that the `risk-evidence` bucket is private. Then run the real upload test in `risk-evidence-upload.md` (add, preview, replace, remove, bin restore, purge, Analyst preview).
+2. On staging, set a workspace to America/Chicago and check the Home greeting and date, then send a test brief and check its greeting.
+3. Run the future-date query in `form-scroll-greeting-tz-dates.md` on staging and production data. Fix any rows it lists, or tell their owners, because editing them now asks for a valid date.
+4. Test the public incident link end to end: workspace severity levels show, submit with a title, time and confidence, approve, then check the incident.
+5. Reskin the public risk form (`/external/risk`) when the partner sends its design. It still uses the old `ext-` styles.
+6. Carried from Session 30 and not confirmed this session: the Ask Pulse checks ("add", "add a risk", "export"), the 5-band AI status check, and adding `ADMIN_JWT_SECRET` to `.github/workflows/ci.yml` (still missing).
+
+---
+
+### Session 30: November 15 to 16, 2026, Partner UI Fixes, Ask Pulse Stage 1, AI Status From the Matrix
+
+Built on staging 0354ca2. Everything was delivered as patches in this order. Claude did not commit or push.
+
+**Completed:**
+
+**1. Partner UI corrections (`ui-fixes-1-3.patch`, 11 frontend files)**
+- The Home greeting reads "<org>'s risk posture is <status>" in bold. `<org>` is `tenants.workspace_settings.organization`, falling back to the workspace name.
+- The email is no longer shown in the sidebar profile or the topbar menu. They show `first_name` from the Home data, or "My account".
+- The plan value `PAID` is shown as PRO through `planLabel()` and `PLAN_LABELS` in `src/utils/constants.ts`, in WorkspacePicker, Users and Settings too. This is a label only: the stored value stays `PAID`, with no migration.
+- New class `.pl-stat.pl-stat-solid` (white, with a dark-mode rule on `var(--pl-bg-card)`) is used on the Overview, Incidents and Trends stat cards.
+- Checks: npm ci, lint (0 errors, 2 existing warnings) and build pass.
+
+**2. Ask Pulse stage 1 (`ask-pulse-stage1.patch`, the partner's patch corrected)**
+- The partner wrote it on main 8a7e872. It was rebased onto staging.
+- Fixes: an Analytics help entry was added (47 entries, up from 18), the add-risk and incident-workflow entries point to `/risks/new` and `/incidents/new`, `HELP_REPORT_EMAIL` is blanked in `backend/conftest.py`, inline styles in `Help.tsx` moved to `index.css`, and an em dash was removed.
+- Checks: 102 pytest pass on a fresh PostgreSQL 16 database (the partner's original had 1 failure). Pinned ruff 0.8.0 is clean on the changed files. Frontend lint and build pass.
+
+**3. AI insight status from the workspace matrix (`ai-status-matrix.patch`)**
+- `risk_status.ai_status` and `ai_status_thresholds` work out Escalate, Monitor, Review and Stable from band position (`level_index`) and the matrix's own band minimums, never from band names. The help registry uses the same functions.
+- Removed `AI_STATUS_ESCALATE_MIN`, `AI_STATUS_MONITOR_MIN` and `_derive_status` from `ai_risk.py`.
+- The 3 existing ruff errors were fixed (admin_panel E712, pptx_report E731, report F541), so `ruff check .` is fully clean.
+- `ADMIN_PERMS` moved from `Help.tsx` to `src/utils/permissions.ts`.
+- Checks: 110 pytest pass, ruff clean, migrations round trip, lint and build pass.
+
+**4. Top two bands escalate on 5-band matrices (`ai-status-5band-top-two.patch`, add-on to 3)**
+- New `ai_escalate_index(bands)`: on 5 bands, Critical and Extreme (17 and up) escalate, High monitors and Medium reviews. Other band counts are unchanged. The help text reads "Critical or Extreme".
+- The regenerated `ai-status-matrix.patch` already contains this change. The add-on is only for a tree that has the first version of patch 3.
+- Checks: 111 pytest pass, ruff clean.
+
+**5. Ask Pulse short queries (`ask-pulse-short-queries.patch`, frontend only)**
+- Cause: `src/utils/helpSearch.ts` dropped add, new, change, changing, edit, update, set and setup as filler words. So "add" found nothing and "add a risk" searched only for "risk".
+- Fix: these words are kept as search terms, with synonyms (add, create, new, record; change, edit, update, modify; set and setup to settings).
+- New `frontend/tests/helpSearch.test.ts` (5 node:test cases) and the npm script `test:search`. It needs Node 23.6 or later, so it is not in CI (CI runs Node 20).
+- Checks: 5 of 5 pass (4 fail on the old code), lint and build pass, 111 backend pytest pass.
+
+**Migrations:** none.
+
+**Files changed this session:**
+
+Backend: `app/api/v1/routes/help.py`, `app/core/config.py`, `app/main.py`, `app/scheduler/jobs.py`, `app/schemas/help.py`, `app/services/ask_pulse.py`, `app/services/email.py`, `app/services/help_registry.py`, `app/services/ai_risk.py`, `app/services/risk_status.py`, `app/services/admin_panel.py`, `app/services/pptx_report.py`, `app/services/report.py`, `conftest.py`, `tests/test_ai_status.py` (new), `tests/test_help_coverage.py`, `tests/test_help_registry.py`
+
+Frontend: `src/components/analytics/IncidentsTab.tsx`, `src/components/analytics/OverviewTab.tsx`, `src/components/analytics/TrendsTab.tsx`, `src/components/layout/Sidebar.tsx`, `src/components/layout/Topbar.tsx`, `src/components/help/AskPulse.tsx`, `src/pages/Home.tsx`, `src/pages/Settings.tsx`, `src/pages/Users.tsx`, `src/pages/WorkspacePicker.tsx`, `src/pages/Help.tsx`, `src/types/help.ts`, `src/utils/constants.ts`, `src/utils/helpSearch.ts`, `src/utils/permissions.ts`, `src/index.css`, `tests/helpSearch.test.ts` (new), `package.json`
+
+Docs: `docs/SMARTRISK_V2_BUILD.md`, `docs/SMARTRISK_V2_DECISIONS.md`, `docs/session_archive.md` (new)
+
+**Status:** All 5 patches delivered. The user applied patches 1 to 3 locally. Patches 4 and 5 and this docs patch are still to be applied, then everything is pushed to staging.
+
+**Incomplete (first tasks next session):**
+1. Apply `ai-status-5band-top-two.patch` (if not yet applied) and `ask-pulse-short-queries.patch`, run `pytest`, `ruff check .`, `npm run test:search`, `npm run lint` and `npm run build`, then push everything to staging.
+2. Check Ask Pulse on staging: "add", "add a risk", "How do I add a risk?" and "export" should each show the matching entry first.
+3. On a 5-band workspace, generate AI insights for a Critical risk (expect Escalate) and a High risk (expect Monitor).
+4. Partner: send the 48-topic Ask Pulse document, then build Ask Pulse stage 2 (redesigned UI).
+5. Get Started step 1 still says "risk exposure index". Reword it.
+6. `.github/workflows/ci.yml` does not set `ADMIN_JWT_SECRET`, which the backend tests need. Add it to the CI env.
+
+---
+
 ### Session 29: November 13 to 14, 2026, Pulse UI Redesign Rollout (Steps 1 to 7)
 
 The partner's UI pack (pl- tokens and 13 screens) was built in 7 steps, each delivered as a patch with a notes file, then pushed by the user.

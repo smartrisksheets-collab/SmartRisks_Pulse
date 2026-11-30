@@ -738,11 +738,12 @@ HEALTH_WEIGHTS: dict[str, int] = {
     "Incident performance": 20, "Register integrity": 5,
 }
 PRESSURE_WEIGHTS: dict[str, int] = {
-    "Elevated risk share": 40, "Appetite breaches": 25, "Open incident load": 20, "Decision backlog": 15,
+    "Elevated risk share": 40, "Appetite breaches": 25, "Overdue incidents": 20, "Decision backlog": 15,
 }
 CONFIDENCE_MIN_SNAPSHOTS = 2
 CONFIDENCE_MIN_EVIDENCED_SHARE = 0.5
 CONFIDENCE_MIN_INCIDENTS = 5
+FEW_OPEN_INCIDENTS = 5           # below this, one incident swings Overdue incidents hard
 _CONTROL_EVIDENCE_FLOOR = 0.35   # share of control strength credited with zero evidence
 _LIST_LIMIT = 25                 # rows per modal list; counts are always complete
 
@@ -765,6 +766,63 @@ def _weighted_score(components: list[ScoreComponent]) -> int | None:
     if total_w == 0:
         return None
     return _clamp(sum(c.score * c.weight for c in active) / total_w)
+
+
+def _half_up_1dp(v: float) -> float:
+    return int(v * 10 + 0.5) / 10
+
+
+def _apply_contributions(components: list[ScoreComponent]) -> float | None:
+    """Set each active part's points (weights rescaled over active parts, as in
+    _weighted_score) and return the unrounded total to one decimal. None when
+    every part is suppressed."""
+    active_ids = {id(c) for c in components if not c.suppressed and c.weight > 0}
+    total_w = sum(c.weight for c in components if id(c) in active_ids)
+    if total_w == 0:
+        for c in components:
+            c.contribution = None
+        return None
+    for c in components:
+        c.contribution = _half_up_1dp(c.score * c.weight / total_w) if id(c) in active_ids else None
+    return _half_up_1dp(sum(c.score * c.weight for c in components if id(c) in active_ids) / total_w)
+
+
+def _join_and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _dropped_note(components: list[ScoreComponent], first_data: dict[str, str]) -> str | None:
+    """Why-line for parts left out for lack of data. None when nothing or everything dropped."""
+    gone = [c.name for c in components if c.suppressed]
+    if not gone or len(gone) == len(components):
+        return None
+    events: list[str] = []
+    for name in gone:
+        ev = first_data.get(name)
+        if ev and ev not in events:
+            events.append(ev)
+    one = len(gone) == 1
+    note = (
+        f"{_join_and(gone)} {'has' if one else 'have'} no data yet, so {'it is' if one else 'they are'} "
+        "left out and the other parts' weights are scaled up to fill the gap."
+    )
+    if events:
+        note += f" The score can jump when {_join_and(events)}."
+    return note
+
+
+_FIRST_RISK = "the first risk is added"
+_FIRST_INCIDENT = "the first incident is logged"
+_FIRST_THRESHOLD = "a risk gets an appetite threshold"
+_HEALTH_FIRST_DATA: dict[str, str] = {
+    "Exposure": _FIRST_RISK, "Appetite conformance": _FIRST_THRESHOLD,
+    "Control assurance": "the first control rating is recorded",
+    "Incident performance": _FIRST_INCIDENT, "Register integrity": _FIRST_RISK,
+}
+_PRESSURE_FIRST_DATA: dict[str, str] = {
+    "Elevated risk share": _FIRST_RISK, "Appetite breaches": _FIRST_THRESHOLD,
+    "Overdue incidents": _FIRST_INCIDENT, "Decision backlog": _FIRST_RISK,
+}
 
 
 def _money(val: object) -> float | None:
@@ -918,7 +976,7 @@ async def _intel(
     residuals = [float(r.residual) for r in risks if r.residual is not None]
     avg_res = round(sum(residuals) / len(residuals), 1) if residuals else 0.0
 
-    within = near = exceeds = elevated = stale = undecided = past_target = backlog = 0
+    within = near = exceeds = elevated = stale = undecided = past_target = backlog = backlog_both = 0
     scored_res: list[float] = []
     scored_thr: list[float] = []
     fin_total = 0.0
@@ -968,6 +1026,7 @@ async def _intel(
         if p:
             past_rows.append(r)
         backlog += int(u or p)
+        backlog_both += int(u and p)
 
         money = _money(r.financial_exposure)
         if money is not None:
@@ -1256,22 +1315,38 @@ async def _intel(
     ctrl_strength = ce_avg_pct(sum(int(r.control_effectiveness) for r in rated_rows) / rated_n, ce_scale) if rated_n else 0.0
     ev_share = evidenced / rated_n if rated_n else 0.0
     inc_count = inc_stats.totals.count
+    no_risks = "No risks on the register yet"
+    no_threshold = "No risk has an appetite threshold yet"
+    no_incidents = "No incidents recorded yet"
+    inc_detail = f"Incident health across {inc_count} {_plural(inc_count, 'incident', 'incidents')}"
+    if 0 < inc_count < CONFIDENCE_MIN_INCIDENTS:
+        inc_detail += ". Few incidents, so one incident moves this part a lot"
 
     health_components = [
         ScoreComponent(name="Exposure", weight=HEALTH_WEIGHTS["Exposure"],
-                       score=_clamp(100 - avg_res / scale_max * 100), suppressed=total == 0),
+                       score=_clamp(100 - avg_res / scale_max * 100), suppressed=total == 0,
+                       detail=f"Average residual {round_avg_residual(avg_res)} on a 0 to {scale_max} scale" if total else no_risks),
         ScoreComponent(name="Appetite conformance", weight=HEALTH_WEIGHTS["Appetite conformance"],
                        score=_clamp((within + 0.5 * near) / scored * 100) if scored else 0,
-                       suppressed=scored == 0),
+                       suppressed=scored == 0,
+                       detail=(f"{within} within, {near} near and {exceeds} over appetite, of {scored} "
+                               f"{_plural(scored, 'risk', 'risks')} with a threshold") if scored else no_threshold),
         ScoreComponent(name="Control assurance", weight=HEALTH_WEIGHTS["Control assurance"],
                        score=_clamp(ctrl_strength * (_CONTROL_EVIDENCE_FLOOR + (1 - _CONTROL_EVIDENCE_FLOOR) * ev_share)),
-                       suppressed=rated_n == 0),
+                       suppressed=rated_n == 0,
+                       detail=f"{evidenced} of {rated_n} control {_plural(rated_n, 'rating', 'ratings')} evidenced"
+                       if rated_n else "No control ratings recorded yet"),
         ScoreComponent(name="Incident performance", weight=HEALTH_WEIGHTS["Incident performance"],
-                       score=inc_stats.health.score if inc_count else 0, suppressed=inc_count == 0),
+                       score=inc_stats.health.score if inc_count else 0, suppressed=inc_count == 0,
+                       detail=inc_detail if inc_count else no_incidents),
         ScoreComponent(name="Register integrity", weight=HEALTH_WEIGHTS["Register integrity"],
-                       score=_clamp((total - stale) / total * 100) if total else 0, suppressed=total == 0),
+                       score=_clamp((total - stale) / total * 100) if total else 0, suppressed=total == 0,
+                       detail=f"{total - stale} of {total} {_plural(total, 'risk', 'risks')} reviewed on time" if total else no_risks),
     ]
     health_score = _weighted_score(health_components)
+    health_exact = _apply_contributions(health_components)
+    status_note: str | None = None
+    cap_note: str | None = None
     if health_score is None:
         raw_status = status = "No data"
         capped = False
@@ -1279,6 +1354,12 @@ async def _intel(
         raw_status = _band(health_score, _HEALTH_BANDS, "Critical")
         capped = exceeds > 0 and raw_status in ("Healthy", "Monitoring")
         status = "At Risk" if capped else raw_status
+        if capped:
+            status_note = f"{raw_status} before the appetite cap"
+            cap_note = (
+                f"{exceeds} {_plural(exceeds, 'risk is', 'risks are')} outside appetite, so the status is held "
+                f"at At Risk. The score of {health_score} is not changed."
+            )
 
     reasons: list[str] = []
     if snapshots_held < CONFIDENCE_MIN_SNAPSHOTS:
@@ -1298,6 +1379,10 @@ async def _intel(
         status=status,
         raw_status=raw_status,
         capped_by_appetite=capped,
+        status_note=status_note,
+        cap_note=cap_note,
+        score_exact=health_exact,
+        dropped_note=_dropped_note(health_components, _HEALTH_FIRST_DATA),
         confidence=confidence,
         confidence_reasons=reasons,
         components=health_components,
@@ -1329,17 +1414,38 @@ async def _intel(
             owner_res[owner].append(float(r.residual))
     top_owner = max(owner_res, key=lambda o: (sum(owner_res[o]), o), default=None)
     overdue_n = inc_stats.totals.overdue_count
+    split = f"{undecided} undecided, {past_target} past target"
+    if backlog_both:
+        split += f", {backlog_both} in both"
+    backlog_text = f"{backlog} of {total} ({split})" if total else "0"
+    if not inc_count:
+        overdue_detail = no_incidents
+    elif open_n:
+        overdue_detail = f"{overdue_n} of {open_n} open {_plural(open_n, 'incident', 'incidents')} overdue"
+    else:
+        overdue_detail = "No open incidents"
     pressure_components = [
         ScoreComponent(name="Elevated risk share", weight=PRESSURE_WEIGHTS["Elevated risk share"],
-                       score=_clamp(elevated / total * 100) if total else 0, suppressed=total == 0),
+                       score=_clamp(elevated / total * 100) if total else 0, suppressed=total == 0,
+                       detail=f"{elevated} of {total} {_plural(total, 'risk', 'risks')} elevated" if total else no_risks),
         ScoreComponent(name="Appetite breaches", weight=PRESSURE_WEIGHTS["Appetite breaches"],
-                       score=_clamp(exceeds / scored * 100) if scored else 0, suppressed=scored == 0),
-        ScoreComponent(name="Open incident load", weight=PRESSURE_WEIGHTS["Open incident load"],
-                       score=_clamp(overdue_n / open_n * 100) if open_n else 0, suppressed=inc_count == 0),
+                       score=_clamp(exceeds / scored * 100) if scored else 0, suppressed=scored == 0,
+                       detail=(f"{exceeds} of {scored} {_plural(scored, 'risk', 'risks')} with a threshold "
+                               f"{_plural(exceeds, 'is', 'are')} over it") if scored else no_threshold),
+        ScoreComponent(name="Overdue incidents", weight=PRESSURE_WEIGHTS["Overdue incidents"],
+                       score=_clamp(overdue_n / open_n * 100) if open_n else 0, suppressed=inc_count == 0,
+                       detail=overdue_detail),
         ScoreComponent(name="Decision backlog", weight=PRESSURE_WEIGHTS["Decision backlog"],
-                       score=_clamp(backlog / total * 100) if total else 0, suppressed=total == 0),
+                       score=_clamp(backlog / total * 100) if total else 0, suppressed=total == 0,
+                       detail=f"{backlog} of {total} {_plural(total, 'risk', 'risks')} ({split})" if total else no_risks),
     ]
     pressure_score = _weighted_score(pressure_components)
+    pressure_exact = _apply_contributions(pressure_components)
+    few_note = (
+        f"Only {open_n} open {_plural(open_n, 'incident', 'incidents')}, so closing or logging one "
+        "moves Overdue incidents, and the pressure score, a lot."
+        if 0 < open_n < FEW_OPEN_INCIDENTS else None
+    )
     by_category = sorted(cat_rows.values(), key=lambda x: -x.risks) + [
         PressureCategoryRow(category=c, covered=False, incidents=n) for c, n in uncovered
     ]
@@ -1355,6 +1461,11 @@ async def _intel(
         open_high=open_high,
         undecided=undecided,
         past_target=past_target,
+        backlog=backlog,
+        backlog_text=backlog_text,
+        score_exact=pressure_exact,
+        dropped_note=_dropped_note(pressure_components, _PRESSURE_FIRST_DATA),
+        few_incidents_note=few_note,
         evidenced=evidenced,
         rated=rated_n,
         top_owner=top_owner,

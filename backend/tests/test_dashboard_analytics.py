@@ -194,3 +194,69 @@ async def test_monthly_snapshot_empty_workspace_leaves_scores_blank(session: Asy
 
 def test_round_avg_residual_whole_number_half_up() -> None:
     assert [round_avg_residual(v) for v in (6.542857142857143, 4.117647058823529, 6.5, 2.5, 0.0)] == [7, 4, 7, 3, 0]
+
+
+@pytest.mark.asyncio
+async def test_score_cards_explain_parts_and_backlog(session: AsyncSession, seed: dict) -> None:
+    """Partner note 29 Nov 2026: labels, contributions, backlog split, few-incidents
+    and dropped-part notes come from the backend, and the formulas are unchanged."""
+    tid = await _seed_register(session, seed)
+    health, pressure, _, _, _ = await _intel(session, tid)
+
+    assert [c.name for c in pressure.components] == [
+        "Elevated risk share", "Appetite breaches", "Overdue incidents", "Decision backlog",
+    ]
+    overdue = pressure.components[2]
+    assert overdue.detail == "0 of 2 open incidents overdue"
+    assert pressure.few_incidents_note is not None
+    assert pressure.few_incidents_note.startswith("Only 2 open incidents")
+
+    # No thresholds and no control ratings: those parts drop out and say why.
+    assert health.dropped_note == (
+        "Appetite conformance and Control assurance have no data yet, so they are left out and the "
+        "other parts' weights are scaled up to fill the gap. The score can jump when a risk gets an "
+        "appetite threshold and the first control rating is recorded."
+    )
+    for card in (health, pressure):
+        active = [c for c in card.components if not c.suppressed]
+        assert all(c.contribution is not None for c in active)
+        assert all(c.contribution is None for c in card.components if c.suppressed)
+        assert card.score_exact is not None
+        assert abs(sum(c.contribution or 0 for c in active) - card.score_exact) <= 0.1 * len(active)
+        assert abs(card.score - card.score_exact) <= 0.5
+    assert not health.capped_by_appetite
+    assert health.status_note is None and health.cap_note is None
+    assert pressure.backlog_text.startswith(f"{pressure.backlog} of 3 (")
+
+
+@pytest.mark.asyncio
+async def test_appetite_cap_note_keeps_score(session: AsyncSession, seed: dict) -> None:
+    tid = await _tenant(session, seed)
+    today = date.today()
+    await _risk(session, tid, "R-1", "Ada", 6, "Operational")
+    for n in range(2, 6):
+        await _risk(session, tid, f"R-{n}", "Ada", 1, "Operational")
+    # R-1 is over appetite, elevated, undecided and past target: counted once in the backlog.
+    await session.execute(
+        text("UPDATE risks SET is_elevated = true, target_date = :d WHERE tenant_id = :t AND id = 'R-1'"),
+        {"d": today - timedelta(days=3), "t": str(tid)},
+    )
+    await session.execute(
+        text("INSERT INTO appetite_thresholds (tenant_id, category, threshold) VALUES (:t, 'Operational', 5)"),
+        {"t": str(tid)},
+    )
+    await session.commit()
+
+    health, pressure, _, _, _ = await _intel(session, tid)
+
+    assert health.capped_by_appetite
+    assert health.status == "At Risk"
+    assert health.status_note == f"{health.raw_status} before the appetite cap"
+    assert health.cap_note == (
+        f"1 risk is outside appetite, so the status is held at At Risk. The score of {health.score} is not changed."
+    )
+    assert (pressure.undecided, pressure.past_target, pressure.backlog) == (1, 1, 1)
+    assert pressure.backlog_text == "1 of 5 (1 undecided, 1 past target, 1 in both)"
+    assert pressure.components[2].detail == "No incidents recorded yet"
+    assert pressure.few_incidents_note is None
+    assert pressure.dropped_note is not None and "Overdue incidents has no data yet" in pressure.dropped_note

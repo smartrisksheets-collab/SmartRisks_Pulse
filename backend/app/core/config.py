@@ -79,7 +79,7 @@ class Settings(BaseSettings):
 
     # Per-workspace limits
     MAX_RISKS: int = 1000
-    MAX_USERS: int = 25
+    MAX_USERS: int = 5
     RISK_WARNING_THRESHOLD: float = 0.80
 
     # Per-account workspace ownership limits
