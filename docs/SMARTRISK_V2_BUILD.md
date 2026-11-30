@@ -3,7 +3,7 @@
 **Product:** SmartRisk Pulse v2
 **Stack:** FastAPI + React + Supabase + Render + Vercel
 **Setup document:** SMARTRISK_V2_SETUP.md
-**Last updated:** November 27, 2026
+**Last updated:** November 30, 2026
  
 ---
  
@@ -16,8 +16,34 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 33, November 27, 2026: onboarding redesign delivered as 7 patches on staging 7d97d38 (migrations 072 to 076), applied by the user. Previous: Session 32, November 21, 2026 (workspace brand colors, pushed in 246a4c2) and Session 31, November 16 to 17, 2026. Sessions 30 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 072 to 076 in Supabase before the backend deploys, then the Session 33 incomplete list, then the Session 32 and Session 31 incomplete lists.
+**Status:** Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) and the onboarding wizard panel widened (1ced9b7). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 076 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+
+---
+
+### Session 34: November 30, 2026, Analytics Health and Pressure Score Cards, Wizard Panel Width
+
+Built on staging 1ced9b7 from partner Eddu's note "Analytics score cards: Health and Pressure, what to fix" (29 November 2026). The note confirmed both formulas are right; only labels and display changed. The user asked Claude to push both commits to staging.
+
+**Completed:**
+
+**1. Onboarding wizard panel width (1ced9b7)**
+- `frontend/src/index.css`: `.wiz-panel` max width 560px to 920px; `.wiz-content` padding 2.5rem 2rem at 1180px and below.
+
+**2. Health and Pressure score cards (7b4ecfd, notes in `fixes/analytics-score-cards-labels.md`)**
+- Backend (`services/dashboard.py`, `schemas/dashboard.py`): each `ScoreComponent` returns `contribution` (points after rescaled weights, half up to 1 decimal) and `detail` (what sits behind it). Health returns `status_note` ("Monitoring before the appetite cap"), `cap_note` (score not changed), `score_exact` and `dropped_note`. Pressure returns `backlog`, `backlog_text` ("9 of 18 (5 undecided, 4 past target)", overlap shown as "in both"), `score_exact`, `dropped_note` and `few_incidents_note` (1 to 4 open, `FEW_OPEN_INCIDENTS = 5`).
+- Pressure part "Open incident load" renamed "Overdue incidents" (weights unchanged). Help text updated, and says the appetite cap never changes the score.
+- `OverviewTab.tsx` and `ScoreBars` in `analytics/shared.tsx`: Health shows "59 · At Risk (Monitoring before the appetite cap)", Caps status and Missing data why lines; each part shows "adds N" and its detail, with a "Parts add up to" line. Pressure shows Overdue incidents, Risks past target date and Decision backlog rows, the few-incidents note, and Controls evidenced and Top owner under "Not counted in the score". No new CSS classes.
+
+**Migrations:** none. Alembic head stays 076.
+
+**Files changed this session:** `frontend/src/index.css` (1ced9b7); `backend/app/schemas/dashboard.py`, `backend/app/services/dashboard.py`, `backend/app/services/help_registry.py`, `backend/tests/test_dashboard_analytics.py`, `frontend/src/types/dashboard.ts`, `frontend/src/components/analytics/shared.tsx`, `frontend/src/components/analytics/OverviewTab.tsx` (7b4ecfd).
+
+**Checks (sandbox, fresh checkout of 1ced9b7):** 280 pytest pass on PostgreSQL 16 (2 new), ruff 0.8.0 clean, npm ci, lint (0 errors), tsc and build pass. The score cards were not checked in a browser.
+
+**Incomplete (first tasks next session):**
+1. Check Analytics, Overview on staging: the cap line, "adds N" per part, the "Parts add up to" line, the renamed Pressure rows, the backlog split and the few-incidents note (steps 1 to 4 in `fixes/analytics-score-cards-labels.md`).
+2. Check the wider wizard panel at 1280px and 1024px.
 
 ---
 
@@ -121,67 +147,6 @@ Docs: `docs/SMARTRISK_V2_BUILD.md`, `docs/SMARTRISK_V2_DECISIONS.md`, `docs/SMAR
 **Incomplete (first tasks next session):**
 1. Run the 5-step browser check in `fixes/brand-colors-app.md` (light brand, dark mode, Report Builder preview, back to defaults). The app was not checked in a browser in the sandbox.
 2. On staging, export a PDF and a PPTX with a real logo and custom colors, and send one report email through Resend (not testable in the sandbox).
-
----
-
-### Session 31: November 16 to 17, 2026, Analytics Paging, Risk Evidence Upload, Workspace Clock, Public Incident Form
-
-Built on staging 532eea3. Delivered as 4 patches, applied in this order. Claude did not commit or push.
-
-**Completed:**
-
-**1. Analytics paging, app-font pick lists, incident owner from Taxonomy (`analytics-paging-picklist.patch`)**
-- The Correlation tables and the Activity feed page at 10 rows (`hooks/usePaged.ts`, `Pager` in `analytics/shared.tsx`, `ANALYTICS_PAGE_SIZE`).
-- New `components/ui/PickList.tsx`, a searchable list drawn by the app, because a native select popup cannot load Inter. It is used for incident Related risk and Owner.
-- The incident Owner comes from Taxonomy "Dept/Risk Owner" only. A legacy value is kept and shown as "(not in Taxonomy)".
-- The owner delete check counts active incidents (`assigned_to`) as well as risks, and `patch_lookups` now enforces it (422). `GET /lookups/usage` returns `count`, `risks` and `incidents`.
-- Checks: 117 pytest pass (6 new), ruff clean, lint (0 errors) and build pass, PickList and Pager checked in Playwright.
-
-**2. Risk evidence upload and preview (`risk-evidence-upload.patch`, migration 066)**
-- `066_risk_evidence` adds 6 nullable `evidence_*` columns to `risks`. `066_risk_evidence_bucket_supabase.sql` (Supabase only) creates the private bucket `risk-evidence` (10 MB, PDF, PNG, JPEG and WebP).
-- `POST` and `DELETE /risks/{id}/evidence` need `manage_risks`. `GET /risks/{id}/evidence/link` gives any risk-module member a 60-second signed link. The file type is checked from its first bytes, and there is one document per risk.
-- `risk_status.is_evidenced` now also needs a document on file. Existing evidenced controls show as Unevidenced until a file is attached.
-- The recycle bin keeps the file, restore reattaches it, and delete forever and the 30-day purge remove it. Each upload and removal writes an audit entry.
-- Frontend: `EvidenceField`, `EvidencePreviewModal`, a document line in the risk panel, and `pl-evd-` CSS.
-- Checks: 123 pytest pass (11 new), migration round trip 065 to 066 passes, the SQL is safe to rerun, ruff clean, lint and build pass. Real Supabase Storage was not tested.
-
-**3. Form scroll, workspace clock, incident link, no future dates (`form-scroll-greeting-tz-dates.patch`)**
-- The risk form no longer scrolls into a blank area. Cause: the evidence field's hidden `sr-only` input (absolutely positioned) was placed against the page, because `.content` had no `position`. `.content` now has `position: relative`.
-- New `services/clock.py` is the one workspace clock. `GET /home` returns `timezone`, `local_date` and `day_part`. Home uses them instead of the device clock, and the brief email greeting uses the same function. The bands are morning 00:00 to 11:59, afternoon 12:00 to 16:59 and evening 17:00 to 23:59. Saving Settings refreshes Home.
-- The public incident link header is solid Navy.
-- On the department link (`/submit/:token`), "Something that already happened" keeps the warning banner, hides the risk questions and shows an "Open the incident form" button. `incident_form_path` comes from the backend and is null when the incident module is off.
-- Future dates are blocked on screen and in the backend: risk `logged_at` and `control_last_tested`, incident `reported_at` and `incident_dt`, and the public incident `date_reported` and `incident_date`. The backend compares against the latest date anywhere on Earth (UTC+14). Target dates and token expiry stay open. The risk form's default "Date logged" now uses the device's local date.
-- Checks: 150 pytest pass (21 new), lint (0 errors) and build pass. The department link and the scroll fix were checked in a headless browser.
-
-**4. Public incident form in the Pulse skin (`public-incident-form-skin.patch`)**
-- `/external/incident` was rebuilt from the partner's mockup with pl- classes and a new `pl-ext-` section in `index.css`.
-- New `GET /external/severity/{id}` returns the workspace's severity levels with criteria text. It is read-only and falls back to the defaults without seeding. A submit with a severity outside that list gets a 422.
-- Public submissions take `title` and `impact_confidence`. On approval they carry over `title`, `impact_confidence` and `incident_dt` (date and time). The date and time were dropped before.
-
-**5. Public form subtitle (follow-up commit on staging, after ed4a030)**
-- The hardcoded "Risk & Compliance" line under the workspace name is gone. The department link shows the link's department (e.g. Finance), and the incident form shows only the workspace name. Frontend only: `src/pages/ExternalSubmit.tsx`, `src/pages/ExternalIncident.tsx`.
-- Claude committed and pushed this fix to staging at the user's request.
-- Checks: 157 pytest pass (7 new), lint (0 errors) and build pass. The page was checked at desktop and phone width in a headless browser.
-
-**Migrations:** 066 (`066_risk_evidence`), so the alembic head is 066. Supabase also needs `066_risk_evidence_bucket_supabase.sql`.
-
-**Files changed this session:**
-
-Backend: `alembic/versions/066_risk_evidence.py` (new), `alembic/versions/sql/066_risk_evidence.sql`, `066_risk_evidence_down.sql`, `066_risk_evidence_bucket_supabase.sql` (new), `app/api/v1/routes/external.py`, `app/api/v1/routes/lookup.py`, `app/api/v1/routes/risks.py`, `app/models/risk.py`, `app/schemas/external.py`, `app/schemas/home.py`, `app/schemas/incident.py`, `app/schemas/risk.py`, `app/schemas/submission.py`, `app/services/brief.py`, `app/services/clock.py` (new), `app/services/dashboard.py`, `app/services/evidence.py` (new), `app/services/external.py`, `app/services/help_registry.py`, `app/services/home.py`, `app/services/incident_severity.py`, `app/services/lookup.py`, `app/services/pdf_report.py`, `app/services/pptx_report.py`, `app/services/recycle.py`, `app/services/report.py`, `app/services/risk.py`, `app/services/risk_status.py`, `app/services/submission.py`, `tests/test_external_incident_form.py` (new), `tests/test_lookup_owner_usage.py` (new), `tests/test_risk_evidence.py` (new), `tests/test_submit_incident_link.py` (new), `tests/test_ui_step7_reports.py`, `tests/test_workspace_clock.py` (new)
-
-Frontend: `src/components/analytics/ActivityTab.tsx`, `src/components/analytics/CorrelationTab.tsx`, `src/components/analytics/shared.tsx`, `src/components/home/SkyHero.tsx`, `src/components/home/links.ts`, `src/components/incidents/IncidentForm.tsx`, `src/components/risks/EvidenceField.tsx` (new), `src/components/risks/EvidencePreviewModal.tsx` (new), `src/components/risks/RiskForm.tsx`, `src/components/risks/RiskPanel.tsx`, `src/components/settings/LookupEditor.tsx`, `src/components/ui/PickList.tsx` (new), `src/hooks/usePaged.ts` (new), `src/hooks/useSettings.ts`, `src/index.css`, `src/pages/ExternalIncident.tsx`, `src/pages/ExternalSubmit.tsx`, `src/pages/Home.tsx`, `src/pages/RiskFormPage.tsx`, `src/services/lookups.ts`, `src/services/risks.ts`, `src/types/home.ts`, `src/types/risk.ts`, `src/utils/constants.ts`, `src/utils/evidence.ts` (new), `src/utils/incidentDisplay.ts`, `src/utils/riskForm.ts`
-
-Docs: `docs/SMARTRISK_V2_BUILD.md`, `docs/SMARTRISK_V2_DECISIONS.md`, `docs/session_archive.md`
-
-**Status:** All 4 patches checked together on a fresh checkout of 532eea3 (157 pytest pass, lint 0 errors, build passes). The user pushed them to staging in ed4a030. The subtitle fix (item 5) followed as a separate commit.
-
-**Incomplete (first tasks next session):**
-1. On Supabase staging, run `066_risk_evidence.sql`, then `066_risk_evidence_bucket_supabase.sql`, and check that the `risk-evidence` bucket is private. Then run the real upload test in `risk-evidence-upload.md` (add, preview, replace, remove, bin restore, purge, Analyst preview).
-2. On staging, set a workspace to America/Chicago and check the Home greeting and date, then send a test brief and check its greeting.
-3. Run the future-date query in `form-scroll-greeting-tz-dates.md` on staging and production data. Fix any rows it lists, or tell their owners, because editing them now asks for a valid date.
-4. Test the public incident link end to end: workspace severity levels show, submit with a title, time and confidence, approve, then check the incident.
-5. Reskin the public risk form (`/external/risk`) when the partner sends its design. It still uses the old `ext-` styles.
-6. Carried from Session 30 and not confirmed this session: the Ask Pulse checks ("add", "add a risk", "export"), the 5-band AI status check, and adding `ADMIN_JWT_SECRET` to `.github/workflows/ci.yml` (still missing).
 
 ---
 

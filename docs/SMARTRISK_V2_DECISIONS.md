@@ -8,6 +8,8 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-11-30: When the user asks for a push, Claude updates the tracking files in the same push.
+- 2026-11-30: The Pressure part "Open incident load" is renamed "Overdue incidents"; score cards show each part's contribution and detail from the backend, and the appetite cap changes only the status, never the score.
 - 2026-11-27: Claude delivered the onboarding redesign as 7 patches; the user applies and pushes. A fix to a patch the user already applied ships as a new patch on top, never as an edited patch.
 - 2026-11-27: Every new table's SQL turns RLS on and revokes anon and authenticated in the same migration (onboarding_drafts was fixed in 074).
 - 2026-11-27: New workspaces start from SmartRisk suggested thresholds per sector (Eddu's November 2026 guide), shown as "SmartRisk suggested thresholds. Set in line with your board-approved risk appetite." Categories the user adds start at 13.
@@ -2320,3 +2322,15 @@ Chosen (user): A fix to a patch already applied is a new patch on top (074 for o
 Why: The user's tree must never differ from what a delivered patch says, and the anon key is public.
 
 **Status:** Complete
+
+---
+
+**Decision: Score cards explain their parts, and Open incident load becomes Overdue incidents (November 30, 2026)**
+Raised by: Partner Eddu's note of 29 November 2026. Health 59 showed At Risk with "cannot rise above At Risk", and Pressure rows did not match what the parts measure.
+Chosen: Formulas unchanged. The backend returns each part's contribution and detail, the cap note ("The score of 59 is not changed"), the backlog split, a few-incidents note and a missing-data note. "Open incident load" is renamed "Overdue incidents" and "Past target date" on the card is "Risks past target date". Controls evidenced and Top owner are shown as not counted in the score.
+Why: The numbers were right but the labels described something else. Derived text stays in the backend so every surface says the same thing.
+
+**Decision: Tracking files go with every push (November 30, 2026)**
+Raised by: User, after 1ced9b7 and 7b4ecfd went to staging without tracking updates.
+Chosen (user): Whenever the user says to push, the tracking files are updated in the same push.
+Why: The next session reads only staging, so the tracking files must match the code there.
