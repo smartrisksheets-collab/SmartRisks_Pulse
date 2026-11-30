@@ -19,7 +19,7 @@ import {
   type RolePermissions,
   type SignInStatus,
 } from "../hooks/useUsers";
-import { planLabel } from "../utils/constants";
+import { planLabel, MAX_USERS } from "../utils/constants";
 import { usePaged } from "../hooks/usePaged";
 import { Pager } from "../components/ui/Pager";
 import { initialsOf } from "../components/home/links";
@@ -383,7 +383,7 @@ export default function Users() {
   const [editTarget,  setEditTarget]  = useState<WorkspaceMember | null>(null);
 
   const selfId   = claims?.sub ?? "";
-  const maxUsers = settingsQuery.data?.max_users ?? 25;
+  const maxUsers = settingsQuery.data?.max_users ?? MAX_USERS;
 
   // ── derived stats ───────────────────────────────────────────────────────
   const activeCount  = members.filter((m) => m.status === "ACTIVE").length;

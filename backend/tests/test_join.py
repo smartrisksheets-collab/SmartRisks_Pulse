@@ -39,7 +39,7 @@ async def _account(s: AsyncSession, email: str, name: str = "New Person") -> str
     return acc
 
 
-async def _workspace(s: AsyncSession, domain: str, max_users: int = 25) -> dict:
+async def _workspace(s: AsyncSession, domain: str, max_users: int = 5) -> dict:
     """A workspace with its own Admin at the given domain."""
     admin_email = f"admin-{uuid.uuid4().hex[:6]}@{domain}"
     admin = await _account(s, admin_email, "Ada Admin")

@@ -586,7 +586,7 @@ EXPIRY_REMINDER_DAYS = 30
  
 # Per-workspace limits
 MAX_RISKS = 1000
-MAX_USERS = 25
+MAX_USERS = 5
 RISK_WARNING_THRESHOLD = 0.80   # soft warning at 80%, hard block at 100%
  
 # Per-account workspace ownership limits
@@ -619,7 +619,7 @@ VALID_MODULES = ["risk", "incident"]
 ```typescript
 export const MAX_RISKS = 1000;
 export const RISK_WARNING_THRESHOLD = 0.80;
-export const MAX_USERS = 25;
+export const MAX_USERS = 5;
 export const MAX_WORKSPACES_TRIAL = 1;
 export const MAX_WORKSPACES_PAID = 3;
 export const DEFAULT_CURRENCY = "₦";
@@ -714,7 +714,7 @@ CREATE TABLE tenants (
   payment_date DATE,
   plan_expires_at DATE,
   max_risks INT NOT NULL DEFAULT 1000,
-  max_users INT NOT NULL DEFAULT 25,
+  max_users INT NOT NULL DEFAULT 5,
   modules TEXT[] NOT NULL DEFAULT ARRAY['risk'],
   currency_symbol TEXT NOT NULL DEFAULT '₦',
   logo_url TEXT,

@@ -192,7 +192,7 @@ def _build_response(tenant: Tenant) -> SettingsResponse:
         plan_expires_at=tenant.plan_expires_at,  # type: ignore[arg-type]
         modules=list(tenant.modules or []),  # type: ignore[arg-type]
         max_risks=int(tenant.max_risks or 1000),  # type: ignore[arg-type]
-        max_users=int(tenant.max_users or 25),  # type: ignore[arg-type]
+        max_users=int(tenant.max_users or settings.MAX_USERS),  # type: ignore[arg-type]
         has_pin=bool(tenant.pin_hash),
     )
 

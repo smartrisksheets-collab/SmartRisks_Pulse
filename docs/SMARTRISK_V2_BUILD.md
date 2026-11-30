@@ -16,8 +16,8 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) and the onboarding wizard panel widened (1ced9b7). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 076 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+**Status:** Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
 
 ---
 
@@ -35,7 +35,12 @@ Built on staging 1ced9b7 from partner Eddu's note "Analytics score cards: Health
 - Pressure part "Open incident load" renamed "Overdue incidents" (weights unchanged). Help text updated, and says the appetite cap never changes the score.
 - `OverviewTab.tsx` and `ScoreBars` in `analytics/shared.tsx`: Health shows "59 · At Risk (Monitoring before the appetite cap)", Caps status and Missing data why lines; each part shows "adds N" and its detail, with a "Parts add up to" line. Pressure shows Overdue incidents, Risks past target date and Decision backlog rows, the few-incidents note, and Controls evidenced and Top owner under "Not counted in the score". No new CSS classes.
 
-**Migrations:** none. Alembic head stays 076.
+**3. User limit per workspace 25 to 5 (notes in `fixes/user-limit-5.md`)**
+- Migration 077 (`sql/077_user_limit_5.sql` and `_down.sql`): `tenants.max_users` default 5, and workspaces still on 25 move to 5. Custom limits set in the admin panel are kept. The user confirmed no workspace has more than 5 active members.
+- `core/config.py` `MAX_USERS` 5 and `utils/constants.ts` `MAX_USERS` 5. New workspaces take `settings.MAX_USERS` in `services/onboarding.py`. The hardcoded 25 fallbacks in `services/settings.py` and `pages/Users.tsx` now use the constant. `test_join.py` helper default 5. `SMARTRISK_V2_SETUP.md` references updated.
+- Enforcement unchanged: `services/user.py` (invite, reactivate) and `services/join.py` (approve) already block at `tenant.max_users`.
+
+**Migrations:** 077 (user limit 5). Alembic head is 077.
 
 **Files changed this session:** `frontend/src/index.css` (1ced9b7); `backend/app/schemas/dashboard.py`, `backend/app/services/dashboard.py`, `backend/app/services/help_registry.py`, `backend/tests/test_dashboard_analytics.py`, `frontend/src/types/dashboard.ts`, `frontend/src/components/analytics/shared.tsx`, `frontend/src/components/analytics/OverviewTab.tsx` (7b4ecfd).
 
@@ -44,6 +49,7 @@ Built on staging 1ced9b7 from partner Eddu's note "Analytics score cards: Health
 **Incomplete (first tasks next session):**
 1. Check Analytics, Overview on staging: the cap line, "adds N" per part, the "Parts add up to" line, the renamed Pressure rows, the backlog split and the few-incidents note (steps 1 to 4 in `fixes/analytics-score-cards-labels.md`).
 2. Check the wider wizard panel at 1280px and 1024px.
+3. Run `backend/alembic/versions/sql/077_user_limit_5.sql` in the Supabase SQL editor, then check a new workspace shows `/5` on Users and Invite disables at 5 active users.
 
 ---
 

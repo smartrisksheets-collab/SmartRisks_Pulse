@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import ResourceNotFoundError, ValidationError, WorkspaceLimitError
 from app.models.account import Account
 from app.models.audit_log import AuditLog
@@ -258,6 +259,7 @@ async def create_workspace(
         plan="PAID" if is_enterprise else "TRIAL",
         payment_active=is_enterprise,  # type: ignore[assignment]
         plan_expires_at=initial_expiry,  # type: ignore[assignment]
+        max_users=settings.MAX_USERS,
     )
     db.add(tenant)
     await db.flush()

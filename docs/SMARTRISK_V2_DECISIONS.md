@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-11-30: The user limit per workspace is 5 (was 25). Workspaces still on 25 move to 5; custom admin-set limits are kept (migration 077).
 - 2026-11-30: When the user asks for a push, Claude updates the tracking files in the same push.
 - 2026-11-30: The Pressure part "Open incident load" is renamed "Overdue incidents"; score cards show each part's contribution and detail from the backend, and the appetite cap changes only the status, never the score.
 - 2026-11-27: Claude delivered the onboarding redesign as 7 patches; the user applies and pushes. A fix to a patch the user already applied ships as a new patch on top, never as an edited patch.
@@ -2334,3 +2335,9 @@ Why: The numbers were right but the labels described something else. Derived tex
 Raised by: User, after 1ced9b7 and 7b4ecfd went to staging without tracking updates.
 Chosen (user): Whenever the user says to push, the tracking files are updated in the same push.
 Why: The next session reads only staging, so the tracking files must match the code there.
+
+**Decision: User limit per workspace lowered to 5 (November 30, 2026)**
+Raised by: User.
+Options: Lower only new workspaces, or also move existing workspaces still on 25.
+Chosen (user): 5 for new workspaces and for existing ones still on 25, after the user confirmed none has more than 5 active members. Limits set per workspace in the admin panel are kept. The limit comes from `MAX_USERS` in `core/config.py` and `utils/constants.ts`, with the `tenants.max_users` default matching (migration 077).
+Why: The limit is stored per workspace, so only a migration changes it for workspaces already created.
