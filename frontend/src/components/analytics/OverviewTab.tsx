@@ -60,6 +60,7 @@ export default function OverviewTab({ data, currency, tabs, go }: Props) {
             <span className="pl-metric-xl">{noData ? '—' : h.score}</span>
             <span className="pl-score-of">/ 100</span>
           </div>
+          {h.status_note && <p className="pl-meta">{h.score} · {h.status} ({h.status_note})</p>}
           <p className="pl-meta">{deltaText}</p>
           <div className="pl-stack-xs">
             <div className="pl-an-head pl-caption">
@@ -103,9 +104,8 @@ export default function OverviewTab({ data, currency, tabs, go }: Props) {
               </button>
               {whyOpen && (
                 <ol className="pl-why">
-                  {h.capped_by_appetite && (
-                    <li><b>Caps score.</b> {plural(p.exceeds_appetite, 'risk')} outside appetite. Health cannot rise above At Risk until {p.exceeds_appetite === 1 ? 'it is' : 'they are'} back inside threshold.</li>
-                  )}
+                  {h.cap_note && <li><b>Caps status.</b> {h.cap_note}</li>}
+                  {h.dropped_note && <li><b>Missing data.</b> {h.dropped_note}</li>}
                   {h.confidence_reasons.length > 0 && (
                     <li>
                       <b>Confidence.</b> {h.confidence} because of: {h.confidence_reasons.join('; ')}.
@@ -120,7 +120,7 @@ export default function OverviewTab({ data, currency, tabs, go }: Props) {
                   )}
                 </ol>
               )}
-              {whyOpen && <ScoreBars components={h.components} higherIsWorse={false} />}
+              {whyOpen && <ScoreBars components={h.components} higherIsWorse={false} score={h.score} exact={h.score_exact} />}
             </>
           )}
         </Card>
@@ -147,8 +147,14 @@ export default function OverviewTab({ data, currency, tabs, go }: Props) {
               <dt>Open incidents</dt>
               <dd>{p.open_incidents}{p.open_high > 0 && <span className="pl-chip pl-sev-h">{p.open_high} high</span>}</dd>
             </div>
+            <div className="pl-prow"><dt>Overdue incidents</dt><dd>{p.open_incidents > 0 ? `${p.open_incidents_overdue} of ${p.open_incidents} overdue` : '—'}</dd></div>
             <div className="pl-prow"><dt>Undecided risks</dt><dd>{p.undecided}</dd></div>
-            <div className="pl-prow"><dt>Past target date</dt><dd>{p.past_target}</dd></div>
+            <div className="pl-prow"><dt>Risks past target date</dt><dd>{p.past_target}</dd></div>
+            <div className="pl-prow"><dt>Decision backlog</dt><dd>{p.backlog_text}</dd></div>
+          </dl>
+          {p.few_incidents_note && <p className="pl-note">{p.few_incidents_note}</p>}
+          <p className="pl-caption">Not counted in the score</p>
+          <dl className="pl-stack-0">
             <div className="pl-prow"><dt>Controls evidenced</dt><dd>{p.evidenced} of {p.rated} rated</dd></div>
             <div className="pl-prow">
               <dt>Top owner by residual</dt>
@@ -160,7 +166,8 @@ export default function OverviewTab({ data, currency, tabs, go }: Props) {
 
       <div className="pl-card-grid">
         <Card title="What makes up the pressure score" intro="Four parts, each scored 0 to 100, then weighted.">
-          <ScoreBars components={p.components} higherIsWorse />
+          <ScoreBars components={p.components} higherIsWorse score={p.score} exact={p.score_exact} />
+          {p.dropped_note && <p className="pl-caption">{p.dropped_note}</p>}
         </Card>
 
         <Card title="Where to look next">

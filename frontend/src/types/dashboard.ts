@@ -122,6 +122,10 @@ export interface ScoreComponent {
   weight: number;
   score: number;
   suppressed: boolean;
+  /** Points this part adds to the total; null when the part has no data. */
+  contribution: number | null;
+  /** What sits behind the part, from the backend. */
+  detail: string;
 }
 
 export interface RecommendedAction {
@@ -146,6 +150,10 @@ export interface EnterpriseHealth {
   status: HealthStatus;
   raw_status: HealthStatus;
   capped_by_appetite: boolean;
+  status_note: string | null;
+  cap_note: string | null;
+  score_exact: number | null;
+  dropped_note: string | null;
   confidence: ConfidenceLevel;
   confidence_reasons: string[];
   components: ScoreComponent[];
@@ -182,6 +190,11 @@ export interface RiskPressure {
   open_high: number;
   undecided: number;
   past_target: number;
+  backlog: number;
+  backlog_text: string;
+  score_exact: number | null;
+  dropped_note: string | null;
+  few_incidents_note: string | null;
   evidenced: number;
   rated: number;
   top_owner: string | null;

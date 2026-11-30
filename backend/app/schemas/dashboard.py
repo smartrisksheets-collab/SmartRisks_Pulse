@@ -121,6 +121,10 @@ class ScoreComponent(BaseModel):
     weight: int = 0
     score: int = 0
     suppressed: bool = False
+    # Points this part adds to the total after weights are rescaled; None when suppressed.
+    contribution: float | None = None
+    # What sits behind the part, e.g. "2 of 2 open incidents overdue".
+    detail: str = ""
 
 
 class RecommendedAction(BaseModel):
@@ -145,6 +149,14 @@ class EnterpriseHealth(BaseModel):
     status: str = ""
     raw_status: str = ""
     capped_by_appetite: bool = False
+    # Band the score earns before the appetite cap, e.g. "Monitoring before the appetite cap".
+    status_note: str | None = None
+    # Why-line for the cap, saying the score itself is not changed.
+    cap_note: str | None = None
+    # Unrounded weighted total, so the contributions visibly add up.
+    score_exact: float | None = None
+    # Parts with no data that drop out and rescale the others.
+    dropped_note: str | None = None
     confidence: str = ""
     confidence_reasons: list[str] = Field(default_factory=list)
     components: list[ScoreComponent] = Field(default_factory=list)
@@ -181,6 +193,13 @@ class RiskPressure(BaseModel):
     open_high: int = 0
     undecided: int = 0
     past_target: int = 0
+    # Risks undecided or past target, each counted once.
+    backlog: int = 0
+    backlog_text: str = ""
+    score_exact: float | None = None
+    dropped_note: str | None = None
+    # Shown when fewer than FEW_OPEN_INCIDENTS incidents are open.
+    few_incidents_note: str | None = None
     evidenced: int = 0
     rated: int = 0
     top_owner: str | None = None

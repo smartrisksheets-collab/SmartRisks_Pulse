@@ -245,7 +245,7 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
                 f"A weighted score from five parts: {_weights_text(HEALTH_WEIGHTS)}. A part with no data "
                 f"is left out and its weight is shared among the others. Status is "
                 f"{_bands_text(_HEALTH_BANDS, 'Critical')}. Any appetite breach lowers a Healthy or "
-                "Monitoring status to At Risk, whatever the score."
+                "Monitoring status to At Risk; the score itself is not changed."
             ),
             keywords=["health", "score", "enterprise", "composite", "overall", "why"],
             related=["confidence", "risk-pressure"],
@@ -277,7 +277,7 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             id="risk-pressure", group="Dashboard", title="Risk pressure",
             what="Where pressure is building now: elevated risks, breaches, overdue incidents and pending decisions.",
             how=(
-                f"A weighted score from four parts: {_weights_text(PRESSURE_WEIGHTS)}. Open incident load "
+                f"A weighted score from four parts: {_weights_text(PRESSURE_WEIGHTS)}. Overdue incidents "
                 "is the share of open incidents past their severity target. Decision backlog counts risks "
                 "that are undecided or past their target date. Level is "
                 f"{_bands_text(_PRESSURE_BANDS, 'Low')}. Health asks how you are doing overall; pressure "
