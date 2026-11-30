@@ -2306,7 +2306,7 @@ td .triage-draft { margin-left:6px; }
   min-height: 100vh;
 }
 
-.wiz-panel { max-width: 560px; width: 100%; padding-top: 1rem; }
+.wiz-panel { max-width: 920px; width: 100%; padding-top: 1rem; }
 
 .wiz-progress {
   height: 4px; background: #e2e8f0; border-radius: 2px;
@@ -2412,6 +2412,10 @@ td .triage-draft { margin-left:6px; }
 .wiz-error {
   font-size: 12.5px; color: #dc2626; padding: 10px 14px;
   background: #fef2f2; border-radius: 8px; margin-bottom: 1rem;
+}
+
+@media (max-width: 1180px) {
+  .wiz-content { padding: 2.5rem 2rem; }
 }
 
 @media (max-width: 860px) {
