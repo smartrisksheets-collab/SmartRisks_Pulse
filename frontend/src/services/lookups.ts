@@ -12,12 +12,13 @@ export interface Lookups {
   incident_severity: string[];
   business_unit:     string[];
   incident_category_map: Record<string, string[]>;
+  risk_owner_emails: Record<string, string>;
   updated_at:        string | null;
 }
 
 export type LookupPatch = Partial<Omit<Lookups, 'updated_at'>>;
 
-export type LookupListKey = Exclude<keyof LookupPatch, 'incident_category_map'>;
+export type LookupListKey = Exclude<keyof LookupPatch, 'incident_category_map' | 'risk_owner_emails'>;
 
 export async function getLookups(): Promise<Lookups> {
   return apiGet<Lookups>('/api/v1/lookups');

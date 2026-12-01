@@ -13,6 +13,7 @@ class LookupResponse(BaseModel):
     incident_severity: list[str]
     business_unit:     list[str]
     incident_category_map: dict[str, list[str]] = {}
+    risk_owner_emails: dict[str, str] = {}
     updated_at:        datetime | None
 
     model_config = {'from_attributes': True}
@@ -32,6 +33,18 @@ class LookupPatch(BaseModel):
     incident_severity: LookupList | None = None
     business_unit:     LookupList | None = None
     incident_category_map: dict[str, list[str]] | None = None
+    risk_owner_emails: dict[str, str] | None = None
+
+    @field_validator("risk_owner_emails")
+    @classmethod
+    def _emails_size(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        if v is None:
+            return v
+        if len(v) > 500:
+            raise ValueError("Owner emails are limited to 500 owners.")
+        if any(len(k) > 200 or len(e) > 320 for k, e in v.items()):
+            raise ValueError("Owner names are limited to 200 characters and emails to 320.")
+        return v
 
     @field_validator("incident_category_map")
     @classmethod

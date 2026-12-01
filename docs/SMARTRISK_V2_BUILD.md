@@ -16,8 +16,26 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batch 1 of 5 (owner emails, migration 078) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 1 (owner emails) works on staging and SQL 078 ran in Supabase, then start batch 2 (triggers, owner email, response tokens, Settings switches). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+
+---
+
+### Session 35: December 1, 2026, Owner Response Loop Batch 1 (Owner Emails)
+
+Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.
+
+**Completed:**
+
+**1. Owner emails (migration 078)**
+- `lookups.risk_owner_emails` JSONB {owner name: email}, backfilled from each owner's latest valid risk email; emails already set are kept on rerun.
+- `services/lookup.py`: emails validated (email-validator, no DNS), trimmed and lowercased; blank drops an email; unknown owners rejected; emails of removed owners drop off. `resolve_owner_email` and `owner_email_for` are the one place an owner's email is decided (record email first, then the list).
+- Settings, Risk Configuration: Owner Emails card under Dept/Risk Owner.
+- Tests: `tests/test_owner_emails.py` (7).
+
+**Batches left:** 2 triggers, owner email, response tokens, Settings switches. 3 response page and risk team queue. 4 working-day reminders, Awaiting owner response list, Home count, daily digest. 5 bounces, expired plans, edge cases.
+
+**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql` in Supabase (staging, then production after main deploys).
 
 ---
 
@@ -112,47 +130,6 @@ Built on staging 7d97d38 from partner Eddu's onboarding pack (7 screens and buil
 3. Join requests send no emails yet (Admin on a new request, newcomer on approval). Add them.
 4. Category notes under each appetite row (mock 04) need text from Eddu for the Technology, Government and Energy categories.
 5. Sign-up does not verify email ownership. Join by domain relies on Admin approval for now.
-
----
-
-### Session 32: November 21, 2026, Workspace Brand Colors in Reports and the App
-
-Built on staging 0827b2d. Delivered as 2 patches (`fixes/brand-colors-reports.patch`, then `fixes/brand-colors-app.patch`), then committed and pushed to staging by Claude at the user's request (246a4c2).
-
-**Completed:**
-
-**1. One brand palette (`backend/app/services/brand.py`, new)**
-- `resolve_palette(workspace_settings)` is the only code that turns the stored `primary_color` and `accent_color` into colors. Missing or invalid values fall back to SmartRisk Teal and Navy.
-- It returns the fills (`primary`, `accent`), the text on them (`on_primary`, `on_accent`: white, or ink when white does not read), text shades darkened to the same floors as `src/utils/brand.ts` (`primary_text` 2.5, `accent_text` 4.5), `accent_deep` (7:1, for large panels under light text), light tints and `series_2` (a second chart color kept apart from the accent).
-- Default colors give exactly the old SmartRisk output.
-- The settings response gains `brand`, the resolved palette.
-
-**2. PDF and PPTX reports (`pdf_report.py`, `pptx_report.py`, `routes/reports.py`)**
-- Export and email load the workspace palette and pass `palette=` to `build_pdf` and `build_pptx`.
-- Both builders hold the palette in a `ContextVar` for one export, so parallel exports never share colors. The PDF named styles (`_S`) are re-colored per export.
-- Covered: cover, header bars, table headers, titles, accent lines, KPI values, trend charts, commentary markers. Band, severity and RAG colors are unchanged. The report email header stays SmartRisk branded.
-
-**3. App theming (`utils/brand.ts`, `index.css`, `types/settings.ts`, `ReportPreview.tsx`)**
-- `applyBrandColors(brand)` takes the resolved palette and sets `--on-primary`, `--on-accent`, `--brand-accent-text`, `--brand-primary-text` and `--brand-accent-deep`. Old `{ p, a }` caches still load.
-- New `:root` variables: `--on-primary`, `--on-accent`, `--accent-deep`, `--primary-text`. `--accent-text` uses the readable shade in light mode.
-- 31 rules with white text on a brand fill now use `--on-primary` or `--on-accent`. 9 dark panels (AI card, brief, toast, tooltip, inactivity and offline banners, feedback header, Help start, incident insight card) use `--accent-deep`.
-- Frameworks (`fw-`), Help (`hlp-`) and `.pl-tour-on` follow the workspace colors. The Report Builder preview uses the `BRAND_*` constants, and its bar fill moved to `style` because SVG attributes do not resolve CSS variables.
-
-**Migrations:** none. Alembic head stays 066.
-
-**Files changed this session:**
-
-Backend: `app/services/brand.py` (new), `app/services/pdf_report.py`, `app/services/pptx_report.py`, `app/services/settings.py`, `app/schemas/settings.py`, `app/api/v1/routes/reports.py`, `tests/test_brand.py` (new)
-
-Frontend: `src/utils/brand.ts`, `src/types/settings.ts`, `src/index.css`, `src/hooks/useSettings.ts`, `src/components/settings/WorkspaceSettings.tsx`, `src/components/reports/ReportPreview.tsx`
-
-Docs: `docs/SMARTRISK_V2_BUILD.md`, `docs/SMARTRISK_V2_DECISIONS.md`, `docs/SMARTRISK_V2_SETUP.md`, `docs/session_archive.md`
-
-**Checks (sandbox, fresh checkout of 0827b2d with both patches):** 169 pytest pass (11 new in `test_brand.py`, including all 25 blocks exported to PDF and PPTX with custom colors and no render errors), ruff shows no new findings, `npm ci`, `npm run lint` (0 errors) and `npm run build` pass. PDF and PPTX were rendered with a pale yellow brand and checked by eye.
-
-**Incomplete (first tasks next session):**
-1. Run the 5-step browser check in `fixes/brand-colors-app.md` (light brand, dark mode, Report Builder preview, back to defaults). The app was not checked in a browser in the sandbox.
-2. On staging, export a PDF and a PPTX with a real logo and custom colors, and send one report email through Resend (not testable in the sandbox).
 
 ---
 

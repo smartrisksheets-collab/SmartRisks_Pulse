@@ -3,6 +3,7 @@
 import uuid
 from uuid import UUID
 
+from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import func, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,6 +93,81 @@ def _validate_map(
         raise ValidationError("Category mapping has " + "; ".join(parts) + ".")
 
 
+def clean_owner_email(value: str | None) -> str | None:
+    """Trimmed, lowercased email, None when blank. Raises ValueError when not a valid address."""
+    raw = str(value or '').strip()
+    if not raw:
+        return None
+    try:
+        checked = validate_email(raw, check_deliverability=False)
+    except EmailNotValidError as exc:
+        raise ValueError(str(exc)) from exc
+    return str(checked.normalized).lower()
+
+
+def _clean_emails(raw: object, owners: list[str]) -> dict[str, str]:
+    """Keep only emails for owners still on the list. Never raises: stored data is trusted as saved."""
+    if not isinstance(raw, dict):
+        return {}
+    kept = set(owners)
+    return {
+        str(k): str(v) for k, v in raw.items()
+        if k in kept and isinstance(v, str) and v.strip()
+    }
+
+
+def _validate_emails(emails: dict[str, str], owners: list[str]) -> dict[str, str]:
+    """Normalise a patch of owner emails. Blank drops the email. Unknown owners and bad addresses are rejected."""
+    unknown = sorted(k for k in emails if k not in owners)
+    if unknown:
+        raise ValidationError("Owner emails name owners not on the list: " + ", ".join(unknown) + ".")
+    out: dict[str, str] = {}
+    bad: list[str] = []
+    for owner, value in emails.items():
+        try:
+            email = clean_owner_email(value)
+        except ValueError:
+            bad.append(owner)
+            continue
+        if email is not None:
+            out[owner] = email
+    if bad:
+        raise ValidationError("Enter a valid email for: " + ", ".join(sorted(bad)) + ".")
+    return out
+
+
+def resolve_owner_email(
+    record_email: str | None,
+    owner: str | None,
+    owner_emails: dict[str, str],
+) -> str | None:
+    """The one place an owner's email is decided for a risk or incident.
+
+    A valid email typed on the record wins. Otherwise the owner list's email
+    for that owner name. None when neither exists (owner unreachable).
+    """
+    try:
+        own = clean_owner_email(record_email)
+    except ValueError:
+        own = None
+    if own:
+        return own
+    name = str(owner or '').strip()
+    return owner_emails.get(name) if name else None
+
+
+async def owner_email_for(
+    db: AsyncSession,
+    tenant_id: UUID,
+    record_email: str | None,
+    owner: str | None,
+) -> str | None:
+    """resolve_owner_email with this workspace's owner list."""
+    row = await _get_or_create(db, tenant_id)
+    owners = _effective_list('risk_owner', row.risk_owner)
+    return resolve_owner_email(record_email, owner, _clean_emails(row.risk_owner_emails, owners))
+
+
 def covering_risk_categories(
     incident_category: str,
     category_map: dict[str, list[str]],
@@ -112,15 +188,17 @@ def _merge_defaults(row: Lookup) -> LookupResponse:
     """Return defaults for any array that is null or empty in the DB."""
     risk_cats = _effective_list('category', row.category)
     inc_cats = _effective_list('incident_category', row.incident_category)
+    owners = _effective_list('risk_owner', row.risk_owner)
 
     return LookupResponse(
         category=risk_cats,
         treatment=_effective_list('treatment', row.treatment),
-        risk_owner=_effective_list('risk_owner', row.risk_owner),
+        risk_owner=owners,
         incident_category=inc_cats,
         incident_severity=_effective_list('incident_severity', row.incident_severity),
         business_unit=_effective_list('business_unit', row.business_unit),
         incident_category_map=_clean_map(row.incident_category_map, inc_cats, risk_cats),
+        risk_owner_emails=_clean_emails(row.risk_owner_emails, owners),
         updated_at=row.updated_at,                         # type: ignore[arg-type]
     )
 
@@ -196,12 +274,15 @@ async def patch_lookups(
 
     patch_data = patch.model_dump(exclude_none=True)
     map_patch: dict[str, list[str]] | None = patch_data.pop('incident_category_map', None)
+    emails_patch: dict[str, str] | None = patch_data.pop('risk_owner_emails', None)
 
     # Lists as they will stand after this patch, used to validate and prune the map
     final_inc = _effective_list('incident_category', patch_data.get('incident_category', row.incident_category))
     final_risk = _effective_list('category', patch_data.get('category', row.category))
     if map_patch is not None:
         _validate_map(map_patch, final_inc, final_risk)
+    final_owners = _effective_list('risk_owner', patch_data.get('risk_owner', row.risk_owner))
+    emails_clean = _validate_emails(emails_patch, final_owners) if emails_patch is not None else None
 
     # An owner still on an active risk or incident cannot be removed (hard
     # block). Enforced here as well as in Settings, so the API cannot bypass it.
@@ -240,6 +321,10 @@ async def patch_lookups(
 
     map_source = map_patch if map_patch is not None else row.incident_category_map
     row.incident_category_map = _clean_map(map_source, final_inc, final_risk)  # type: ignore[assignment]
+
+    # A patch replaces the whole email map; without one, emails of removed owners drop off.
+    emails_source = emails_clean if emails_clean is not None else row.risk_owner_emails
+    row.risk_owner_emails = _clean_emails(emails_source, final_owners)  # type: ignore[assignment]
 
     await db.flush()
     await db.refresh(row)

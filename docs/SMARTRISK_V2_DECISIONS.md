@@ -8,6 +8,10 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-01: Only Feature 2 of Eddu's brief (owner response loop) is built, in 5 batches; Feature 1 (AI insight approval) is on hold.
+- 2026-12-01: Owner emails live beside the owner names in lookups.risk_owner_emails (migration 078), backfilled from each owner's latest valid risk email. One resolver (services/lookup.resolve_owner_email) decides an owner's email: a valid email on the record wins, else the list's email.
+- 2026-12-01: Owner loop v1 triggers: Escalate and appetite breach are one trigger, Control stale is dropped (no control records), Action due uses the risk's single target_date. Move Resend to Pro ($20/month) before go-live.
+- 2026-12-01: Incidents get no owner_email column; an incident owner's email comes from the owner list by assigned_to.
 - 2026-11-30: The user limit per workspace is 5 (was 25). Workspaces still on 25 move to 5; custom admin-set limits are kept (migration 077).
 - 2026-11-30: When the user asks for a push, Claude updates the tracking files in the same push.
 - 2026-11-30: The Pressure part "Open incident load" is renamed "Overdue incidents"; score cards show each part's contribution and detail from the backend, and the appetite cap changes only the status, never the score.
@@ -2341,3 +2345,9 @@ Raised by: User.
 Options: Lower only new workspaces, or also move existing workspaces still on 25.
 Chosen (user): 5 for new workspaces and for existing ones still on 25, after the user confirmed none has more than 5 active members. Limits set per workspace in the admin panel are kept. The limit comes from `MAX_USERS` in `core/config.py` and `utils/constants.ts`, with the `tenants.max_users` default matching (migration 077).
 Why: The limit is stored per workspace, so only a migration changes it for workspaces already created.
+
+**Decision: Owner response loop scope and owner emails (December 1, 2026)**
+Raised by: Partner Eddu's brief "AI Insights approval and closing the loop with risk owners" (29 November 2026). The user chose to build Feature 2 only and accepted three defaults on a decision card.
+Options: Owner emails as a new owners table, as a JSONB map beside the existing names, or stamped on every risk and incident. Incident emails as a new column or from the owner list.
+Chosen: A JSONB map `lookups.risk_owner_emails` beside `lookups.risk_owner`, edited in Settings under the owner list, backfilled from risks.owner_email (migration 078). The 15 files that read owner names are unchanged. Emails are resolved at send time by one function, so a corrected email reaches every open item. Escalate and appetite breach are one trigger, Control stale is out of v1, and Resend moves to Pro before go-live because the free plan caps all workspaces together at 100 emails a day.
+Why: Smallest change that gives every owner an email, with one source of truth and no copies to drift.

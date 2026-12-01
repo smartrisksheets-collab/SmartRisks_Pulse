@@ -31,6 +31,7 @@ const _DEFAULTS: Lookups = {
   incident_severity: ['Low', 'Medium', 'High', 'Very High'],
   business_unit:     [],
   incident_category_map: {},
+  risk_owner_emails: {},
   updated_at:        null,
 };
 
@@ -42,6 +43,7 @@ function _merge(data: Lookups): Lookups {
     business_unit:     data.business_unit.length     ? data.business_unit     : _DEFAULTS.business_unit,
     incident_category: data.incident_category.length ? data.incident_category : _DEFAULTS.incident_category,
     incident_category_map: data.incident_category_map ?? {},
+    risk_owner_emails: data.risk_owner_emails ?? {},
   };
 }
 

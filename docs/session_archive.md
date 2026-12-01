@@ -642,3 +642,43 @@ Frontend new/modified:
 
 ---
 
+### Session 32: November 21, 2026, Workspace Brand Colors in Reports and the App
+
+Built on staging 0827b2d. Delivered as 2 patches (`fixes/brand-colors-reports.patch`, then `fixes/brand-colors-app.patch`), then committed and pushed to staging by Claude at the user's request (246a4c2).
+
+**Completed:**
+
+**1. One brand palette (`backend/app/services/brand.py`, new)**
+- `resolve_palette(workspace_settings)` is the only code that turns the stored `primary_color` and `accent_color` into colors. Missing or invalid values fall back to SmartRisk Teal and Navy.
+- It returns the fills (`primary`, `accent`), the text on them (`on_primary`, `on_accent`: white, or ink when white does not read), text shades darkened to the same floors as `src/utils/brand.ts` (`primary_text` 2.5, `accent_text` 4.5), `accent_deep` (7:1, for large panels under light text), light tints and `series_2` (a second chart color kept apart from the accent).
+- Default colors give exactly the old SmartRisk output.
+- The settings response gains `brand`, the resolved palette.
+
+**2. PDF and PPTX reports (`pdf_report.py`, `pptx_report.py`, `routes/reports.py`)**
+- Export and email load the workspace palette and pass `palette=` to `build_pdf` and `build_pptx`.
+- Both builders hold the palette in a `ContextVar` for one export, so parallel exports never share colors. The PDF named styles (`_S`) are re-colored per export.
+- Covered: cover, header bars, table headers, titles, accent lines, KPI values, trend charts, commentary markers. Band, severity and RAG colors are unchanged. The report email header stays SmartRisk branded.
+
+**3. App theming (`utils/brand.ts`, `index.css`, `types/settings.ts`, `ReportPreview.tsx`)**
+- `applyBrandColors(brand)` takes the resolved palette and sets `--on-primary`, `--on-accent`, `--brand-accent-text`, `--brand-primary-text` and `--brand-accent-deep`. Old `{ p, a }` caches still load.
+- New `:root` variables: `--on-primary`, `--on-accent`, `--accent-deep`, `--primary-text`. `--accent-text` uses the readable shade in light mode.
+- 31 rules with white text on a brand fill now use `--on-primary` or `--on-accent`. 9 dark panels (AI card, brief, toast, tooltip, inactivity and offline banners, feedback header, Help start, incident insight card) use `--accent-deep`.
+- Frameworks (`fw-`), Help (`hlp-`) and `.pl-tour-on` follow the workspace colors. The Report Builder preview uses the `BRAND_*` constants, and its bar fill moved to `style` because SVG attributes do not resolve CSS variables.
+
+**Migrations:** none. Alembic head stays 066.
+
+**Files changed this session:**
+
+Backend: `app/services/brand.py` (new), `app/services/pdf_report.py`, `app/services/pptx_report.py`, `app/services/settings.py`, `app/schemas/settings.py`, `app/api/v1/routes/reports.py`, `tests/test_brand.py` (new)
+
+Frontend: `src/utils/brand.ts`, `src/types/settings.ts`, `src/index.css`, `src/hooks/useSettings.ts`, `src/components/settings/WorkspaceSettings.tsx`, `src/components/reports/ReportPreview.tsx`
+
+Docs: `docs/SMARTRISK_V2_BUILD.md`, `docs/SMARTRISK_V2_DECISIONS.md`, `docs/SMARTRISK_V2_SETUP.md`, `docs/session_archive.md`
+
+**Checks (sandbox, fresh checkout of 0827b2d with both patches):** 169 pytest pass (11 new in `test_brand.py`, including all 25 blocks exported to PDF and PPTX with custom colors and no render errors), ruff shows no new findings, `npm ci`, `npm run lint` (0 errors) and `npm run build` pass. PDF and PPTX were rendered with a pale yellow brand and checked by eye.
+
+**Incomplete (first tasks next session):**
+1. Run the 5-step browser check in `fixes/brand-colors-app.md` (light brand, dark mode, Report Builder preview, back to defaults). The app was not checked in a browser in the sandbox.
+2. On staging, export a PDF and a PPTX with a real logo and custom colors, and send one report email through Resend (not testable in the sandbox).
+
+---
