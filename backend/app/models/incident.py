@@ -52,6 +52,7 @@ class Incident(Base):
     resolution_summary = Column(String)
     resolved_at = Column(DateTime(timezone=True))
     financial_impact = Column(Numeric)
+    owner_target_date = Column(Date)
     ai_impact = Column(String)
     ai_actions = Column(String)
     ai_status = Column(String)

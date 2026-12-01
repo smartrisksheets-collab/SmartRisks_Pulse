@@ -171,6 +171,7 @@ class IncidentUpdate(BaseModel):
     risk_impacted: str | None = None
     resolution_summary: str | None = None
     financial_impact: Decimal | None = None
+    owner_target_date: date | None = None
     resolved_at: datetime | None = None
 
     @field_validator('status', mode='before')
@@ -238,6 +239,7 @@ class IncidentResponse(BaseModel):
     risk_impacted: str | None
     resolution_summary: str | None
     financial_impact: Decimal | None
+    owner_target_date: date | None = None
     resolved_at: datetime | None
     ai_impact: str | None
     ai_actions: str | None

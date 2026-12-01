@@ -140,6 +140,7 @@ export default function IncidentPanel({
                 <div><dt>Business unit</dt><dd>{d.business_unit || 'Not recorded'}</dd></div>
                 <div><dt>Immediate actions</dt><dd>{d.immediate_actions || 'None recorded'}</dd></div>
                 <div><dt>Financial impact</dt><dd>{money ? `${money} · ${confidenceLabel(d.impact_confidence).toLowerCase()}` : 'None recorded'}</dd></div>
+                {d.owner_target_date && <div><dt>Owner's target date</dt><dd>{formatDate(d.owner_target_date)}</dd></div>}
                 {d.resolution_summary && <div><dt>Resolution</dt><dd>{d.resolution_summary}</dd></div>}
               </dl>
             </section>

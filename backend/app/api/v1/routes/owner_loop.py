@@ -7,8 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_active_tenant, get_db, require_permission
 from app.core.rate_limit import limiter
-from app.schemas.owner_loop import OwnerLoopSettingsPatch
+from app.schemas.owner_loop import OwnerLoopSettingsPatch, ReviewDecision
 from app.services import owner_loop as svc
+from app.services import owner_respond as respond_svc
 
 router = APIRouter(prefix="/owner-loop", tags=["owner-loop"])
 
@@ -38,3 +39,46 @@ async def patch_owner_loop_settings(
     user_email = str(claims.get("email", ""))
     data = await svc.update_settings(db, tenant_id, payload, user_email)
     return {"data": data.model_dump(), "error": None, "meta": {}}
+
+
+@router.get("/responses", response_model=dict)
+@limiter.limit("60/minute")
+async def list_owner_responses(
+    request: Request,
+    pending: bool = True,
+    claims: dict = Depends(get_active_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    items = await respond_svc.list_responses(db, tenant_id, dict(claims.get("permissions") or {}), pending)
+    return {"data": [i.model_dump() for i in items], "error": None, "meta": {"total": len(items)}}
+
+
+@router.post("/responses/{request_id}/approve", response_model=dict)
+@limiter.limit("30/minute")
+async def approve_owner_response(
+    request: Request,
+    request_id: UUID,
+    payload: ReviewDecision,
+    claims: dict = Depends(get_active_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    await respond_svc.approve(db, tenant_id, request_id, payload,
+                              dict(claims.get("permissions") or {}), str(claims.get("email", "")))
+    return {"data": {"review_status": "approved"}, "error": None, "meta": {}}
+
+
+@router.post("/responses/{request_id}/reject", response_model=dict)
+@limiter.limit("30/minute")
+async def reject_owner_response(
+    request: Request,
+    request_id: UUID,
+    payload: ReviewDecision,
+    claims: dict = Depends(get_active_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    await respond_svc.reject(db, tenant_id, request_id, payload,
+                             dict(claims.get("permissions") or {}), str(claims.get("email", "")))
+    return {"data": {"review_status": "rejected"}, "error": None, "meta": {}}

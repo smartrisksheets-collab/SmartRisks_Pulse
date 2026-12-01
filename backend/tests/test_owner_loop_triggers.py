@@ -193,7 +193,8 @@ async def test_incident_assigned_and_reassigned(session: AsyncSession, seed: dic
     assert [q.event_key for q in await _requests(session, tid, "incident_assigned")] == ["Ada"]
     await inc_svc.update_incident(session, tid, inc.id, IncidentUpdate(assigned_to="No Email"), ACTOR)  # type: ignore[call-arg]
     got = [(q.event_key, q.status) for q in await _requests(session, tid, "incident_assigned")]
-    assert got == [("Ada", "queued"), ("No Email", "unreachable")]
+    # Reassigning cancels the email still queued for Ada (batch 3).
+    assert got == [("Ada", "cancelled"), ("No Email", "unreachable")]
 
 
 @pytest.mark.asyncio

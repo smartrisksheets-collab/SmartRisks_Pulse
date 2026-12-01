@@ -59,6 +59,7 @@ from app.api.v1.routes.onboarding import router as onboarding_router
 from app.api.v1.routes.profile import router as profile_router
 from app.api.v1.routes.join import router as join_router
 from app.api.v1.routes.owner_loop import router as owner_loop_router
+from app.api.v1.routes.owner_respond import router as owner_respond_router
 from app.scheduler.jobs import (
     job_incident_escalation,
     job_daily_snapshot,
@@ -261,6 +262,7 @@ app.include_router(onboarding_router,      prefix="/api/v1")
 app.include_router(profile_router,         prefix="/api/v1")
 app.include_router(join_router,            prefix="/api/v1")
 app.include_router(owner_loop_router,      prefix="/api/v1")
+app.include_router(owner_respond_router,   prefix="/api/v1")
 
 app.include_router(admin_auth_router,       prefix="/api")
 app.include_router(admin_overview_router,   prefix="/api")

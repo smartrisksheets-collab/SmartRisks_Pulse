@@ -15,3 +15,78 @@ export interface OwnerLoopSettings {
 export interface OwnerLoopSettingsPatch {
   triggers: Record<string, boolean>;
 }
+
+// ── Public response page (/respond/:token) ──────────────────────────────────
+
+export type RespondFieldType = 'date' | 'text' | 'textarea' | 'url' | 'select' | 'money';
+
+export interface RespondField {
+  key: string;
+  label: string;
+  type: RespondFieldType;
+  required: boolean;
+  options: string[] | null;
+  help: string | null;
+}
+
+export interface RespondAnswer {
+  key: string;
+  label: string;
+  help: string;
+  fields: RespondField[];
+}
+
+export interface RespondView {
+  workspace: string;
+  record_type: 'risk' | 'incident';
+  ref: string;
+  title: string;
+  rating: string;
+  due: string;
+  reason: string;
+  owner_name: string;
+  expires_at: string;
+  today: string;          // workspace date (ISO), earliest date the owner may pick
+  answers: RespondAnswer[];
+}
+
+export interface RespondResult {
+  message: string;
+  needs_review: boolean;
+}
+
+// ── Risk team review (/owner-follow-up) ─────────────────────────────────────
+
+export type OwnerReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export interface OwnerResponseItem {
+  id: string;
+  record_type: 'risk' | 'incident';
+  record_id: string;
+  title: string;
+  trigger_label: string;
+  owner_name: string;
+  answer: string;
+  answer_label: string;
+  details: Record<string, string>;
+  responder_name: string;
+  responder_email: string | null;
+  responded_at: string | null;
+  review_status: OwnerReviewStatus | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+}
+
+export interface OwnerReviewDecision {
+  note?: string;
+  new_owner?: string;
+}
+
+// Status pill class per review state. "Recorded" answers needed no review.
+export const OWNER_REVIEW_PILL: Record<OwnerReviewStatus | 'none', { cls: string; label: string }> = {
+  pending:  { cls: 'triage-pending',  label: 'Needs review' },
+  approved: { cls: 'triage-accepted', label: 'Approved' },
+  rejected: { cls: 'triage-closed',   label: 'Rejected' },
+  none:     { cls: 'triage-merged',   label: 'Recorded' },
+};

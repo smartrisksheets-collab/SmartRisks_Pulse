@@ -27,11 +27,24 @@ _SKIP: tuple[tuple[str, int], ...] = (
     
 )
 
-# Content fields blanked for privacy (exact key names).
+# Content fields blanked for privacy (exact key names). "fields" and the
+# responder keys are an owner's free-text answer on the public response page.
 _SCRUB_KEYS: frozenset[str] = frozenset({
     "description", "controls", "mitigation_plan", "comments",
     "ai_insight", "root_cause", "title",
+    "fields", "responder_name", "responder_email",
 })
+
+# Public routes whose last path segment is a link token. The token is a
+# credential, so it never reaches the error log.
+_TOKEN_PATHS: tuple[str, ...] = ("/api/v1/respond/", "/api/v1/submissions/form/")
+
+
+def _redact_path(path: str) -> str:
+    for prefix in _TOKEN_PATHS:
+        if path.startswith(prefix) and len(path) > len(prefix):
+            return prefix + "[token]"
+    return path
 
 # Any key containing one of these is a secret, whatever its full name
 # (access_token, new_pin, confirm_password, client_secret, api_key ...).
@@ -101,7 +114,7 @@ class ErrorLogMiddleware(BaseHTTPMiddleware):
         if status_code < 400:
             return response
 
-        path = request.url.path
+        path = _redact_path(request.url.path)
         skip = any(path.startswith(p) and status_code == c for p, c in _SKIP)
         if not skip:
             tenant_id: str | None = getattr(request.state, "tenant_id", None)

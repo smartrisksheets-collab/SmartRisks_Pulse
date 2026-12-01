@@ -177,13 +177,14 @@ async def raise_request(
     actor: str,
     today: date,
     enabled: dict[str, bool] | None = None,
+    ignore_cooldown: bool = False,
 ) -> OwnerRequest | None:
     """Record one owner request for a trigger event. None when off, a duplicate, or cooling down."""
     flags = enabled if enabled is not None else await enabled_triggers(db, tenant_id)
     if not flags.get(trigger, False):
         return None
 
-    if trigger in COOLDOWN_TRIGGERS:
+    if trigger in COOLDOWN_TRIGGERS and not ignore_cooldown:
         since = datetime.now(timezone.utc) - timedelta(days=COOLDOWN_DAYS)
         recent = (await db.execute(
             select(OwnerRequest.id)
@@ -268,6 +269,7 @@ def risk_snapshot(risk: Risk) -> dict[str, Any]:
         "residual": float(risk.residual) if risk.residual is not None else None,  # type: ignore[arg-type]
         "level": str(risk.level) if risk.level is not None else None,
         "category": str(risk.category) if risk.category is not None else None,
+        "owner": str(risk.owner or '').strip(),
     }
 
 
@@ -279,22 +281,74 @@ async def on_risk_saved(
     cfg: MatrixConfig | None,
     before: dict[str, Any] | None,
 ) -> None:
-    """Fire risk_escalated when a save moves the risk into escalation (or creates it there)."""
-    thresholds = await _thresholds(db, tenant_id)
+    """Fire risk_escalated when a save moves the risk into escalation (or creates it there).
+
+    A new owner on a risk that is still escalated is asked too, and links sent to
+    the previous owner stop working.
+    """
     now = risk_snapshot(risk)
+    owner_changed = before is not None and before.get("owner", now["owner"]) != now["owner"]
+    if owner_changed:
+        await close_other_owners(db, tenant_id, 'risk', str(risk.id), now["owner"] or None, actor)
+    thresholds = await _thresholds(db, tenant_id)
     if not is_escalated(now["level_index"], now["residual"], now["level"], now["category"], cfg, thresholds):
         return
-    if before is not None and is_escalated(
+    if before is not None and not owner_changed and is_escalated(
         before["level_index"], before["residual"], before["level"], before["category"], cfg, thresholds,
     ):
         return
     today = datetime.now(timezone.utc).date()
     await raise_request(
         db, tenant_id, record_type='risk', record_id=str(risk.id), trigger='risk_escalated',
-        event_key=today.isoformat(), owner=str(risk.owner or ''),
+        event_key=f"{today.isoformat()}|{now['owner']}" if owner_changed else today.isoformat(),
+        owner=now["owner"],
         record_email=str(risk.owner_email) if risk.owner_email is not None else None,
-        actor=actor, today=today,
+        actor=actor, today=today, ignore_cooldown=owner_changed,
     )
+
+
+LIVE_REQUEST_STATUSES = ('queued', 'open', 'awaiting')
+
+
+async def close_other_owners(
+    db: AsyncSession, tenant_id: UUID, record_type: str, record_id: str, owner: str | None, actor: str,
+) -> int:
+    """The record's owner changed: queued emails and open links for anyone else are cancelled."""
+    rows = (await db.execute(
+        select(OwnerRequest)
+        .where(OwnerRequest.tenant_id == tenant_id)
+        .where(OwnerRequest.record_type == record_type)
+        .where(OwnerRequest.record_id == record_id)
+        .where(OwnerRequest.status.in_(LIVE_REQUEST_STATUSES))
+        .with_for_update()
+    )).scalars().all()
+    closed = 0
+    for r in rows:
+        if str(r.owner_name or '') == (owner or ''):
+            continue
+        r.status = 'cancelled'  # type: ignore[assignment]
+        db.add(AuditLog(
+            tenant_id=tenant_id, user_email=actor[:200], action='OWNER_REQUEST',
+            module='Risk' if record_type == 'risk' else 'Incident', record_id=record_id,
+            summary=f'{TRIGGERS.get(str(r.trigger), ("", str(r.trigger)))[1]}: owner changed, request to {r.owner_name} closed'[:200],
+        ))
+        closed += 1
+    if closed:
+        await db.flush()
+    return closed
+
+
+async def has_live_request(db: AsyncSession, tenant_id: UUID, record_type: str, record_id: str, owner: str) -> bool:
+    found = (await db.execute(
+        select(OwnerRequest.id)
+        .where(OwnerRequest.tenant_id == tenant_id)
+        .where(OwnerRequest.record_type == record_type)
+        .where(OwnerRequest.record_id == record_id)
+        .where(OwnerRequest.owner_name == owner)
+        .where(OwnerRequest.status.in_(LIVE_REQUEST_STATUSES))
+        .limit(1)
+    )).scalar_one_or_none()
+    return found is not None
 
 
 # ── Incident triggers ─────────────────────────────────────────────────────────
@@ -324,6 +378,8 @@ async def on_incident_saved(
         actor=actor, today=today, enabled=flags,
     )
 
+    if before is not None and before["assigned_to"] != now["assigned_to"]:
+        await close_other_owners(db, tenant_id, 'incident', str(inc.id), owner, actor)
     if owner and (before is None or before["assigned_to"] != owner):
         await raise_request(db, tenant_id, trigger='incident_assigned', event_key=owner, **common)
 
@@ -400,7 +456,7 @@ def respond_url(raw_token: str) -> str:
     return f"{base.rstrip('/')}/respond/{raw_token}"
 
 
-async def _email_context(db: AsyncSession, req: OwnerRequest, today: date) -> dict[str, str] | None:
+async def record_summary(db: AsyncSession, req: OwnerRequest, today: date) -> dict[str, str] | None:
     """Reference, title, rating and due date for the email. None when the record is gone."""
     rid = str(req.record_id)
     trig = str(req.trigger)
@@ -423,6 +479,7 @@ async def _email_context(db: AsyncSession, req: OwnerRequest, today: date) -> di
             "due": f"{due.day} {due.strftime('%B %Y')}" if due is not None else 'Not set',
             "ask": 'Confirm the action and a target date, or tell the risk team it is not yours.',
             "reason": REASONS.get(reason_key, ''),
+            "owner": str(r.owner or '').strip(),
         }
     inc = (await db.execute(
         select(Incident).where(Incident.tenant_id == req.tenant_id).where(Incident.id == rid)
@@ -443,6 +500,7 @@ async def _email_context(db: AsyncSession, req: OwnerRequest, today: date) -> di
         "due": f"{due_i.day} {due_i.strftime('%B %Y')}" if due_i is not None else 'Not set',
         "ask": 'Acknowledge it with a target date, update progress, or tell the risk team it is not yours.',
         "reason": REASONS.get(reason_key, ''),
+        "owner": str(inc.assigned_to or '').strip(),
     }
 
 
@@ -453,9 +511,19 @@ async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
     if not can_email(tenant, today):
         req.status = 'blocked_plan'  # type: ignore[assignment]
         return 'blocked_plan'
-    ctx = await _email_context(db, req, today)
+    ctx = await record_summary(db, req, today)
     if ctx is None:
         req.status = 'cancelled'  # type: ignore[assignment]
+        return 'cancelled'
+    current_owner = ctx.pop("owner")
+    if current_owner != str(req.owner_name or ''):
+        # Reassigned after this was queued: the new owner gets their own request.
+        req.status = 'cancelled'  # type: ignore[assignment]
+        db.add(AuditLog(
+            tenant_id=req.tenant_id, user_email=SYSTEM_ACTOR, action='OWNER_REQUEST',
+            module='Risk' if str(req.record_type) == 'risk' else 'Incident', record_id=str(req.record_id),
+            summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: owner changed before sending, cancelled'[:200],
+        ))
         return 'cancelled'
     raw = secrets.token_urlsafe(32)
     sent = await asyncio.to_thread(
@@ -484,6 +552,18 @@ async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
         summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: email sent to {req.owner_name}'[:200],
     ))
     return 'open'
+
+
+async def record_send_error(db: AsyncSession, request_id: UUID) -> None:
+    """Count a send that raised, so one bad row cannot sit at the head of the queue forever."""
+    req = (await db.execute(
+        select(OwnerRequest).where(OwnerRequest.id == request_id).with_for_update(skip_locked=True)
+    )).scalar_one_or_none()
+    if req is None or str(req.status) != 'queued':
+        return
+    req.send_attempts = int(req.send_attempts or 0) + 1  # type: ignore[assignment]
+    if int(req.send_attempts) >= MAX_SEND_ATTEMPTS:  # type: ignore[arg-type]
+        req.status = 'unreachable'  # type: ignore[assignment]
 
 
 async def queued_ids(db: AsyncSession, limit: int = 50) -> list[UUID]:

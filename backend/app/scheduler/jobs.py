@@ -72,6 +72,12 @@ async def job_owner_loop_send() -> None:
                     await owner_loop.send_one(db, req, datetime.now(timezone.utc).date())
         except Exception:
             logger.exception("job_owner_loop_send failed for request=%s", rid)
+            try:
+                async with AsyncSessionLocal() as db:
+                    async with db.begin():
+                        await owner_loop.record_send_error(db, rid)
+            except Exception:
+                logger.exception("job_owner_loop_send could not record the failure for request=%s", rid)
 
 
 # ── job: daily per-risk snapshot ───────────────────────────────────────────

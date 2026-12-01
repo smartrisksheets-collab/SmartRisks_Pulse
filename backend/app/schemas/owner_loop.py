@@ -1,6 +1,6 @@
 # app/schemas/owner_loop.py
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class OwnerLoopTrigger(BaseModel):
@@ -24,3 +24,81 @@ class OwnerLoopSettingsPatch(BaseModel):
         if len(v) > 50 or any(len(k) > 64 for k in v):
             raise ValueError("Too many trigger switches.")
         return v
+
+
+# ── Owner response page (public, token-bound) ─────────────────────────────────
+
+class RespondField(BaseModel):
+    key: str
+    label: str
+    type: str                     # date, text, textarea, url, select, money
+    required: bool
+    options: list[str] | None = None
+    help: str | None = None
+
+
+class RespondAnswer(BaseModel):
+    key: str
+    label: str
+    help: str
+    fields: list[RespondField]
+
+
+class RespondView(BaseModel):
+    workspace: str
+    record_type: str
+    ref: str
+    title: str
+    rating: str
+    due: str
+    reason: str
+    owner_name: str
+    expires_at: str
+    today: str                    # workspace date (ISO), the earliest date the owner may pick
+    answers: list[RespondAnswer]
+
+
+class RespondSubmit(BaseModel):
+    answer: str = Field(min_length=1, max_length=40)
+    responder_name: str = Field(min_length=1, max_length=120)
+    responder_email: str | None = Field(default=None, max_length=320)
+    fields: dict[str, str] = {}
+    website: str = ''             # honeypot, always empty for people
+
+    @field_validator("fields")
+    @classmethod
+    def _fields_size(cls, v: dict[str, str]) -> dict[str, str]:
+        if len(v) > 10 or any(len(k) > 40 or len(x) > 2000 for k, x in v.items()):
+            raise ValueError("Too many or too long answers.")
+        return v
+
+
+class RespondResult(BaseModel):
+    message: str
+    needs_review: bool
+
+
+# ── Risk team review ──────────────────────────────────────────────────────────
+
+class OwnerResponseItem(BaseModel):
+    id: str
+    record_type: str
+    record_id: str
+    title: str
+    trigger_label: str
+    owner_name: str
+    answer: str
+    answer_label: str
+    details: dict[str, str]
+    responder_name: str
+    responder_email: str | None
+    responded_at: str | None
+    review_status: str | None
+    reviewed_by: str | None
+    reviewed_at: str | None
+    review_note: str | None
+
+
+class ReviewDecision(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+    new_owner: str | None = Field(default=None, max_length=200)

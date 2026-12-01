@@ -12,7 +12,7 @@ import { roleLabel } from '../../utils/roles';
 // useCanDo not needed here — claims used directly in nav filter
 import {
   House, LineChart, FileText, ShieldAlert,
-  BarChart2, Grid2X2, Users, Settings, HelpCircle, ClipboardList,
+  BarChart2, Grid2X2, Users, Settings, HelpCircle, ClipboardList, MailCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -27,6 +27,7 @@ const NAV: NavItem[] = [
   { label: 'Risk Register',  path: '/risks',       Icon: FileText        },
   { label: 'Incidents',      path: '/incidents',   Icon: ShieldAlert     },
   { label: 'Report Builder', path: '/reports',     Icon: BarChart2       },
+  { label: 'Owner Follow-up', path: '/owner-follow-up', Icon: MailCheck },
   { label: 'Frameworks',     path: '/frameworks',  Icon: Grid2X2         },
   { label: 'Users',          path: '/users',       Icon: Users           },
   { label: 'Audit Log',      path: '/audit',       Icon: ClipboardList   },
@@ -44,6 +45,7 @@ export default function Sidebar() {
     if (path === '/risks')     return (claims?.modules ?? []).includes('risk');
     if (path === '/incidents') return (claims?.modules ?? []).includes('incident');
     if (path === '/users')     return !!claims?.permissions?.manage_users;
+    if (path === '/owner-follow-up') return !!(claims?.permissions?.manage_risks || claims?.permissions?.manage_incidents);
     if (path === '/audit')     return !!claims?.permissions?.manage_settings;
     if (path === '/settings')  return !!claims?.permissions?.manage_settings;
     return true;

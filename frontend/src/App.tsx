@@ -44,6 +44,8 @@ const ExternalIncident = lazy(() => import('./pages/ExternalIncident'));
 const ExternalSubmit   = lazy(() => import('./pages/ExternalSubmit'));
 const TriageQueue      = lazy(() => import('./pages/TriageQueue'));
 const TokenManager     = lazy(() => import('./pages/TokenManager'));
+const OwnerRespond     = lazy(() => import('./pages/OwnerRespond'));
+const OwnerFollowUp    = lazy(() => import('./pages/OwnerFollowUp'));
 
 function PageLoader() {
   return (
@@ -66,9 +68,11 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function RequirePermission({ permission, children }: { permission: keyof Permissions; children: React.ReactNode }) {
+// One permission, or a list where any one is enough.
+function RequirePermission({ permission, children }: { permission: keyof Permissions | (keyof Permissions)[]; children: React.ReactNode }) {
   const claims = useAuthStore(s => s.claims);
-  if (!claims?.permissions?.[permission]) return <Navigate to="/" replace />;
+  const needed = Array.isArray(permission) ? permission : [permission];
+  if (!needed.some(p => claims?.permissions?.[p])) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -109,6 +113,7 @@ export default function App() {
           <Route path="/external/risk"     element={<Suspense fallback={<PageLoader />}><ExternalRisk /></Suspense>} />
           <Route path="/external/incident" element={<Suspense fallback={<PageLoader />}><ExternalIncident /></Suspense>} />
           <Route path="/submit/:token"     element={<Suspense fallback={<PageLoader />}><ExternalSubmit /></Suspense>} />
+          <Route path="/respond/:token"    element={<Suspense fallback={<PageLoader />}><OwnerRespond /></Suspense>} />
           <Route path="/accept-invite"        element={<AcceptInvite />} />
 
           <Route path="/expired"    element={<PlanExpired />} />
@@ -144,6 +149,7 @@ export default function App() {
                     <Route path="/risks/:id/edit"          element={<RequireModule module="risk"><RequirePermission permission="manage_risks"><RiskFormPage /></RequirePermission></RequireModule>} />
                     <Route path="/risks/triage"            element={<RequireModule module="risk"><RequirePermission permission="manage_risks"><TriageQueue /></RequirePermission></RequireModule>} />
                     <Route path="/risks/submission-links"  element={<RequireModule module="risk"><RequirePermission permission="manage_risks"><TokenManager /></RequirePermission></RequireModule>} />
+                    <Route path="/owner-follow-up" element={<RequirePermission permission={['manage_risks', 'manage_incidents']}><OwnerFollowUp /></RequirePermission>} />
                     <Route path="/frameworks" element={<Frameworks />} />
                     <Route path="/help"       element={<Help />} />
                     <Route path="/profile"    element={<MyProfile />} />

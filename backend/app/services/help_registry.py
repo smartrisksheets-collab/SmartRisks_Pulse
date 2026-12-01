@@ -562,6 +562,22 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             where="Settings › Owner Follow-up",
             route="/settings?tab=owner", requires=MANAGE_SETTINGS,
             keywords=["owner email", "follow up", "notify owner", "reminder", "respond", "owner loop"],
+            related=["owner-responses"],
+        ),
+        HelpEntry(
+            id="owner-responses", group="Risk register", title="Owner Follow-up", kind="page",
+            what="Answers that risk and incident owners sent back through their emailed response link.",
+            how=(
+                "Simple answers (accept the action, acknowledge, progress update) are saved to the record straight "
+                "away and listed for information. A proposed action, 'already done', 'resolved' or 'not mine' "
+                "changes nothing until someone here approves it. Approving 'not mine' asks you to choose the new "
+                "owner, who then gets their own email. Rejecting keeps the record as it was. You see risk answers "
+                "if you can manage risks, and incident answers if you can manage incidents."
+            ),
+            where="Sidebar › Owner Follow-up",
+            route="/owner-follow-up",
+            keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up"],
+            related=["owner-follow-up"],
         ),
         HelpEntry(
             id="incident-submission-link", group="Incidents", title="Incident reporting link", module=INCIDENT,

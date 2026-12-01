@@ -16,12 +16,12 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batch 1 (owner emails, migration 078) on staging, batch 2 (triggers and send queue, migration 079) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 2 (owner triggers and emails) works on staging and SQL 079 ran in Supabase, then start batch 3 (response page and risk team queue). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 and 2 (owner emails, triggers and send queue, migrations 078 and 079) on staging, batch 3 (owner response page and risk team review, migration 080) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 3 (owner response page, Owner Follow-up page) works on staging and SQL 080 ran in Supabase, then start batch 4 (working-day reminders, Awaiting owner response list, Home count, daily digest). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
 
 ---
 
-### Session 35: December 1, 2026, Owner Response Loop Batches 1 and 2 (Owner Emails, Triggers)
+### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 3 (Owner Emails, Triggers, Responses)
 
 Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.
 
@@ -41,9 +41,19 @@ Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user 
 - Tests: `tests/test_owner_loop_triggers.py` (17). Stray `owner-loop-batch1-owner-emails.patch` removed from the repo root.
 - The Respond link goes to `/respond/<token>`, built in batch 3.
 
-**Batches left:** 3 response page and risk team queue. 4 working-day reminders, Awaiting owner response list, Home count, daily digest. 5 bounces, expired plans, edge cases.
+**3. Owner response page and risk team review (migration 080)**
+- `owner_requests` gains answer, responder name and email, review status, reviewer, review time and note; `incidents.owner_target_date`.
+- Public `GET/POST /api/v1/respond/{token}` (`routes/owner_respond.py`, `services/owner_respond.py`): one-time link, 410 when invalid, used or expired; honeypot; field validation (dates from the workspace's today up to 3 years, http/https links only, money with 2 decimals). Risk answers: accept the action, propose another, already done, not mine. Incident answers: acknowledge, update progress, resolved, not mine.
+- Risk team: `GET /api/v1/owner-loop/responses`, `POST .../{id}/approve` and `.../reject`; page Owner Follow-up (`/owner-follow-up`, sidebar) for users with manage_risks or manage_incidents.
+- Owner changes close the previous owner's queued email and open link; a new owner of a still-escalated risk is asked once.
+- Batch 2 fixes: the send job re-checks the owner before sending, and counts a crashed send so one bad row cannot block the queue.
+- Error log redacts link tokens in paths (`/respond/`, `/submissions/form/`). Incident panel shows the owner's target date.
+- New `docs/SMARTRISK_V2_CHECKS.md`: build, test, browser and security checks (security section adapted from cloudflare/security-audit-skill), plus a lessons-learned log.
+- Tests: `tests/test_owner_respond.py` (32); full suite 336 passed.
 
-**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql` and `079_owner_requests.sql` in Supabase (staging, then production after main deploys).
+**Batches left:** 4 working-day reminders, Awaiting owner response list, Home count, daily digest. 5 bounces, expired plans, edge cases, then the click-by-click test script.
+
+**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql` and `080_owner_responses.sql` in Supabase (staging, then production after main deploys). Fix the dark-mode title colour (`var(--navy)`) in `TriageQueue.tsx`, `TokenManager.tsx` and `RecycleBinModal.tsx`.
 
 ---
 

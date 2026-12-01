@@ -11,6 +11,11 @@ One line per decision, newest first. Started November 16, 2026. Decisions before
 - 2026-12-01: Owner requests are queued in owner_requests (migration 079) and emailed by a 2-minute scheduler job, so a rolled-back save never sends. One row per record, trigger and event; escalation and high severity also cool down for 7 days. Only a SHA-256 hash of the 14-day link token is stored.
 - 2026-12-01: Bulk risk import never fires owner triggers. An owner who made the change gets no email (logged only). No owner, no email, or an ended plan is recorded as no_owner, unreachable or blocked_plan.
 - 2026-12-01: Owner follow-up switches live in owner_loop_settings per workspace, in a new Settings tab, saved per switch (manage_settings).
+- 2026-12-01: Owner answers that change the record's plan, status or owner (propose, already done, resolved, not mine) wait for risk team approval; simple answers apply at once.
+- 2026-12-01: Owner response links are single use, expire after 14 days, answer 410 when unavailable, and record who answered as "<name> via owner link".
+- 2026-12-01: Evidence from owners is a link (http or https), not a file upload.
+- 2026-12-01: Changing a record's owner cancels the previous owner's queued email and open link.
+- 2026-12-01: docs/SMARTRISK_V2_CHECKS.md is the build checklist; every bug adds a dated check.
 - 2026-12-01: Only Feature 2 of Eddu's brief (owner response loop) is built, in 5 batches; Feature 1 (AI insight approval) is on hold.
 - 2026-12-01: Owner emails live beside the owner names in lookups.risk_owner_emails (migration 078), backfilled from each owner's latest valid risk email. One resolver (services/lookup.resolve_owner_email) decides an owner's email: a valid email on the record wins, else the list's email.
 - 2026-12-01: Owner loop v1 triggers: Escalate and appetite breach are one trigger, Control stale is dropped (no control records), Action due uses the risk's single target_date. Move Resend to Pro ($20/month) before go-live.
@@ -2360,3 +2365,9 @@ Raised by: Owner loop batch 2.
 Options: Send the owner email inside the save, or queue it and send after commit.
 Chosen: Queue. Each trigger adds an owner_requests row (unique per record, trigger and event key such as the target date), and job_owner_loop_send emails queued rows every 2 minutes, retrying up to 5 times before marking the owner unreachable. Escalation (matrix escalate band or over appetite) and high severity fire only on the save that crosses the line, with a 7-day cool-down. Action due and resolution overdue come from a daily scan at 06:30 UTC on each workspace's local date. Bulk import does not fire. The email holds the reference, title, rating, due date and one Respond button, never the description.
 Why: An email that leaves before the save commits cannot be taken back, and a unique row per event makes duplicate emails impossible even when two saves race.
+
+**Decision: Owner responses and risk team review (December 1, 2026)**
+Raised by: Owner loop batch 3.
+Options: Apply every owner answer to the record at once, or hold the answers that change the plan, status or owner for the risk team.
+Chosen: Accept the action, acknowledge and progress updates apply at once. Proposed actions, already done, resolved and not mine wait on the Owner Follow-up page until approved; rejecting leaves the record unchanged. Links work once, expire after 14 days, and answer 410 when unavailable. Evidence is a link only. Dates are checked against the workspace's own today.
+Why: An owner outside the team should not close a risk or move ownership alone, while simple confirmations should not create review work. Single-use hashed links limit what a forwarded email can do.

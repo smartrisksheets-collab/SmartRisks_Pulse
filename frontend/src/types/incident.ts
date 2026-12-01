@@ -33,6 +33,7 @@ export interface Incident {
   review_status: string | null;
   risk_impacted: string | null;
   resolution_summary: string | null;
+  owner_target_date?: string | null;   // set by the owner through the response link
   financial_impact: string | null;
   resolved_at: string | null;
   ai_impact: string | null;
