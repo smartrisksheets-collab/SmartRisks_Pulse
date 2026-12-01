@@ -509,7 +509,14 @@ img { display: block; max-width: 100%; }
 
 .nav-item.active { background: var(--pl-navy); color: var(--pl-on-navy); }
 
-.nav-ico { width: 22px; display: inline-grid; place-items: center; flex-shrink: 0; }
+.nav-ico { width: 22px; display: inline-grid; place-items: center; flex-shrink: 0; position: relative; }
+/* Count on a nav icon, for example owner answers waiting for review. */
+.nav-badge {
+  position: absolute; top: -7px; right: -9px;
+  min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  border-radius: 8px; background: #dc2626; color: #fff;
+  font-size: 10px; font-weight: 800; line-height: 16px; text-align: center;
+}
 .nav-ico svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; }
 
 /* Sidebar footer */
@@ -616,7 +623,8 @@ img { display: block; max-width: 100%; }
 ============================================================ */
 
 .topbar {
-  position: sticky; top: 0; z-index: 5;
+  /* Above sticky table headers (5) so its menus open over the page; below modals (50) and panels. */
+  position: sticky; top: 0; z-index: 30;
   background: var(--pl-bg-card);
   border-bottom: 1px solid var(--pl-border);
   padding: 14px 24px;
@@ -1062,6 +1070,12 @@ tr.row-flash { animation: rowFlash 2.2s ease; }
 .sub-actions-bar { display: flex; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .sub-action-panel { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .sub-action-title { font-size: 11px; font-weight: 800; color: var(--accent-text); margin-bottom: 14px; text-transform: uppercase; letter-spacing: .04em; }
+/* Owner Follow-up: add an owner's email from an Awaiting owner item */
+.ofu-email-panel { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.ofu-or { margin-bottom: 10px; }
+.ofu-field-error { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: #b91c1c; }
+[data-theme="dark"] .ofu-field-error,
+[data-theme="auto"] .ofu-field-error { color: #fca5a5; }
 
 /* ── Triage status pills ──────────────────────────────────────────────────── */
 .triage-pending  { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
@@ -3723,6 +3737,42 @@ button.hlp-step { width:100%; text-align:left; font:inherit; color:inherit; curs
 /* Dropdown wrapper — positions the absolute menu relative to the trigger */
 .topbar-dd-wrap { position: relative; }
 
+/* Owner answer bell (top bar) */
+.bell-btn { position: relative; }
+.bell-count {
+  position: absolute; top: -6px; right: -6px;
+  min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 9px; background: #dc2626; color: #fff;
+  font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
+}
+.bell-panel { width: 360px; max-width: calc(100vw - 24px); padding: 8px; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 8px; }
+.bell-title { font-size: 13px; font-weight: 800; color: var(--text); }
+.bell-link { border: 0; background: transparent; padding: 2px 4px; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--primary); }
+.bell-link:hover { text-decoration: underline; }
+.bell-list { list-style: none; margin: 0; padding: 0; max-height: min(420px, 60vh); overflow-y: auto; }
+.bell-item {
+  display: flex; flex-direction: column; gap: 2px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 8px; background: transparent;
+  text-align: left; cursor: pointer; color: var(--text);
+}
+.bell-item:hover, .bell-item:focus-visible { background: var(--card-secondary); }
+.bell-item-new { background: rgba(1,184,142,.08); }
+.bell-item-top { display: flex; align-items: center; gap: 8px; }
+.bell-rid { font-family: monospace; font-size: 12px; font-weight: 700; }
+.bell-tag { padding: 1px 7px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.bell-when { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.bell-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.bell-item-answer { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.bell-empty { margin: 0; padding: 8px 10px 10px; font-size: 12.5px; color: var(--muted); }
+[data-theme="dark"] .bell-item-new,
+[data-theme="auto"] .bell-item-new { background: rgba(1,184,142,.14); }
+[data-theme="dark"] .bell-tag,
+[data-theme="auto"] .bell-tag { background: rgba(245,158,11,.16); color: #fcd34d; }
+@media (max-width: 640px) {
+  .bell-panel { position: fixed; top: 64px; left: 12px; right: 12px; width: auto; max-width: none; }
+}
+
 /* ── Theme toggle button ──────────────────────────────────── */
 .topbar-theme-btn {
   display: flex; align-items: center; justify-content: center;
@@ -5387,6 +5437,12 @@ textarea.pl-input { min-height: 88px; resize: vertical; line-height: 1.55; }
 .pl-dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 0; }
 .pl-dl dt { font-size: var(--pl-fs-label); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--pl-text-muted); margin-bottom: 3px; }
 .pl-dl dd { margin: 0; font-size: var(--pl-fs-body); color: var(--pl-text); line-height: 1.5; }
+.pl-dl.pl-dl-one { grid-template-columns: 1fr; }
+.pl-dl.pl-dl-one dd { overflow-wrap: anywhere; }
+/* Owner answer waiting for review, on a record side panel */
+.pl-owner-ans { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.pl-owner-ans + .pl-owner-ans { margin-top: 10px; }
+.pl-owner-ans .pl-p { margin: 0; }
 
 /* ── Stage tracker ────────────────────────────────────────────────────────── */
 .pl-steps { list-style: none; margin: 4px 0 0; padding: 0; display: flex; gap: 4px; }

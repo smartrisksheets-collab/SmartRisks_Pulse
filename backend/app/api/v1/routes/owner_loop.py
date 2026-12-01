@@ -1,5 +1,6 @@
 # app/api/v1/routes/owner_loop.py
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -7,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_active_tenant, get_db, require_permission
 from app.core.rate_limit import limiter
-from app.schemas.owner_loop import CloseRequest, OwnerLoopSettingsPatch, ReviewDecision
+from app.schemas.owner_loop import CloseRequest, OwnerEmailFix, OwnerLoopSettingsPatch, ReviewDecision
 from app.services import owner_loop as svc
 from app.services import owner_respond as respond_svc
 
@@ -109,3 +110,43 @@ async def close_owner_request(
     await respond_svc.close_request(db, tenant_id, request_id, payload,
                                     dict(claims.get("permissions") or {}), str(claims.get("email", "")))
     return {"data": {"status": "cancelled"}, "error": None, "meta": {}}
+
+
+@router.post("/requests/{request_id}/owner-email", response_model=dict)
+@limiter.limit("20/minute")
+async def set_owner_email(
+    request: Request,
+    request_id: UUID,
+    payload: OwnerEmailFix,
+    claims: dict = Depends(require_permission("manage_settings")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    result = await respond_svc.set_owner_email(db, tenant_id, request_id, payload,
+                                               dict(claims.get("permissions") or {}), str(claims.get("email", "")))
+    return {"data": result.model_dump(), "error": None, "meta": {}}
+
+
+@router.get("/bell", response_model=dict)
+@limiter.limit("120/minute")
+async def get_owner_bell(
+    request: Request,
+    claims: dict = Depends(get_active_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    bell = await respond_svc.bell_feed(db, tenant_id, str(claims.get("email", "")),
+                                       dict(claims.get("permissions") or {}), datetime.now(timezone.utc))
+    return {"data": bell.model_dump(), "error": None, "meta": {}}
+
+
+@router.post("/bell/seen", response_model=dict)
+@limiter.limit("60/minute")
+async def mark_owner_bell_seen(
+    request: Request,
+    claims: dict = Depends(get_active_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    await respond_svc.mark_bell_seen(db, tenant_id, str(claims.get("email", "")), datetime.now(timezone.utc))
+    return {"data": {"seen": True}, "error": None, "meta": {}}

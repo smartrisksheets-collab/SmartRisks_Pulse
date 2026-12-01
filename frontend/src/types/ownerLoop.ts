@@ -76,6 +76,7 @@ export interface OwnerResponseItem {
   reviewed_by: string | null;
   reviewed_at: string | null;
   review_note: string | null;
+  suggested_owner: string | null;
 }
 
 export interface OwnerReviewDecision {
@@ -122,3 +123,47 @@ export const OWNER_FOLLOWUP_TABS: { id: OwnerFollowUpTab; label: string }[] = [
   { id: 'all',      label: 'All answers' },
   { id: 'awaiting', label: 'Awaiting owner' },
 ];
+
+// ── Owner answer bell (top bar) ──────────────────────────────────────────────
+
+export interface OwnerBellItem {
+  id: string;
+  record_type: 'risk' | 'incident';
+  record_id: string;
+  title: string;
+  owner_name: string;
+  answer_label: string;
+  responded_at: string;
+  needs_review: boolean;
+  unread: boolean;
+}
+
+export interface OwnerBell {
+  unread: number;
+  needs_review: number;
+  items: OwnerBellItem[];
+}
+
+export const OWNER_BELL_KEY = ['owner-loop', 'bell'] as const;
+export const OWNER_BELL_POLL_MS = 60_000;
+
+// ── Owner answers waiting for review, on a record's side panel ─────────────
+
+export interface OwnerPendingAnswer {
+  id: string;
+  answer: string;
+  answer_label: string;
+  owner_name: string;
+  responder_name: string;
+  responded_at: string | null;
+  details: Record<string, string>;
+}
+
+// ── Adding an owner's email from Awaiting owner ────────────────────────────
+
+export interface OwnerEmailFixResult {
+  owner: string;
+  email: string;
+  resent: number;
+  paused: boolean;
+}

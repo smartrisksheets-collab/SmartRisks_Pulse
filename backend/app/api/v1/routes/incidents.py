@@ -15,6 +15,7 @@ from app.schemas.incident import (
     TargetPreviewRequest,
 )
 from app.services import incident as incident_service
+from app.services import owner_respond as owner_respond_service
 from app.services import ai_incident as ai_incident_service
 from app.services import ai_incident_page as ai_incident_page_service
 
@@ -116,6 +117,7 @@ async def get_incident_context(
 ):
     tenant_id = UUID(claims["active_tenant_id"])
     ctx = await incident_service.get_incident_context(db, tenant_id, incident_id)
+    ctx.owner_answers = await owner_respond_service.pending_answers(db, tenant_id, 'incident', incident_id)
     return {"data": ctx, "error": None, "meta": {}}
 
 

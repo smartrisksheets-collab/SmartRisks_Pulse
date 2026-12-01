@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useAuth } from '../../hooks/useAuth';
 import { useSettings } from '../../hooks/useSettings';
 import { useHome } from '../../hooks/useHome';
+import { useOwnerBell } from '../../hooks/useOwnerBell';
 import { useProfile } from '../../services/profile';
 import { planLabel, PROFILE_NAME_FALLBACK } from '../../utils/constants';
 import { initialsOf } from '../home/links';
@@ -56,6 +57,7 @@ export default function Sidebar() {
   // The profile shows the account name only. The email is never rendered on screen.
   const { data: home } = useHome();
   const { data: me }   = useProfile();
+  const reviewCount   = useOwnerBell().data?.needs_review ?? 0;
   const profileName = me?.first_name || home?.first_name || PROFILE_NAME_FALLBACK;
   const initials    = initialsOf(me ? `${me.first_name} ${me.last_name}` : home?.first_name ?? claims?.email);
 
@@ -116,18 +118,26 @@ export default function Sidebar() {
         </div>
 
         <div className="nav">
-          {workNav.map(({ path, label, Icon }) => (
+          {workNav.map(({ path, label, Icon }) => {
+            const badge = path === '/owner-follow-up' ? reviewCount : 0;
+            const title = badge > 0 ? `${label}, ${badge} waiting for review` : label;
+            return (
             <button
               key={path}
               className={`nav-item${isActive(path) ? ' active' : ''}`}
               onClick={() => go(path)}
               aria-current={isActive(path) ? 'page' : undefined}
-              title={label}
+              aria-label={title}
+              title={title}
             >
-              <span className="nav-ico"><Icon size={18} strokeWidth={2} /></span>
+              <span className="nav-ico">
+                <Icon size={18} strokeWidth={2} />
+                {badge > 0 && <span className="nav-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}
+              </span>
               <span className="nav-label">{label}</span>
             </button>
-          ))}
+            );
+          })}
           {workNav.length > 0 && adminNav.length > 0 && <div className="nav-divider" role="separator" />}
           {adminNav.map(({ path, label, Icon }) => (
             <button

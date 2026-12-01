@@ -765,7 +765,7 @@ async def run_daily_summary(db: AsyncSession, tenant: Tenant, now: datetime) -> 
 
 
 async def team_counts(db: AsyncSession, tenant_id: UUID) -> dict[str, int]:
-    """Requests the risk team has to pick up, by record type (Home count)."""
+    """Requests the risk team has to pick up, and owner answers waiting for review, by record type (Home)."""
     rows = (await db.execute(
         select(OwnerRequest.record_type, func.count(OwnerRequest.id))
         .where(OwnerRequest.tenant_id == tenant_id)
@@ -773,4 +773,13 @@ async def team_counts(db: AsyncSession, tenant_id: UUID) -> dict[str, int]:
         .group_by(OwnerRequest.record_type)
     )).all()
     got = {str(t): int(n) for t, n in rows}
-    return {"risks": got.get('risk', 0), "incidents": got.get('incident', 0)}
+    review = {str(t): int(n) for t, n in (await db.execute(
+        select(OwnerRequest.record_type, func.count(OwnerRequest.id))
+        .where(OwnerRequest.tenant_id == tenant_id)
+        .where(OwnerRequest.review_status == 'pending')
+        .group_by(OwnerRequest.record_type)
+    )).all()}
+    return {
+        "risks": got.get('risk', 0), "incidents": got.get('incident', 0),
+        "review_risks": review.get('risk', 0), "review_incidents": review.get('incident', 0),
+    }

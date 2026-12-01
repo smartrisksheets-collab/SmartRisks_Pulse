@@ -15,25 +15,28 @@ from typing import Any
 from urllib.parse import urlparse
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import PermissionDeniedError, ResourceNotFoundError, ValidationError
 from app.models.audit_log import AuditLog
 from app.models.incident import Incident
-from app.models.owner_request import OwnerRequest
+from app.models.notification_pref import NotificationPref
+from app.models.owner_request import OwnerEmailBounce, OwnerRequest
 from app.models.risk import Risk
 from app.models.tenant import Tenant
 from app.schemas.incident import IncidentUpdate
 from app.schemas.owner_loop import (
-    CloseRequest, OwnerAwaitingItem, OwnerResponseItem, RespondAnswer, RespondField, RespondResult,
-    RespondSubmit, RespondView, ReviewDecision,
+    CloseRequest, OwnerAwaitingItem, OwnerBell, OwnerEmailFix, OwnerEmailFixResult, OwnerBellItem, OwnerPendingAnswer, OwnerResponseItem, RespondAnswer,
+    RespondField, RespondResult, RespondSubmit, RespondView, ReviewDecision,
 )
 from app.schemas.risk import RiskUpdate, display_title
 from app.services import incident as inc_svc
 from app.services import risk as risk_svc
 from app.services.clock import local_now
-from app.services.lookup import clean_owner_email, get_lookups
+from app.schemas.lookup import LookupPatch
+from app.services.lookup import clean_owner_email, get_lookups, patch_lookups
 from app.services.owner_loop import (
     ANSWERED_ELSEWHERE, TEAM_STATUSES, TRIGGERS, can_email, close_answered_siblings, has_live_request,
     hash_token, raise_request, record_summary,
@@ -364,19 +367,14 @@ async def list_responses(
     for r in rows:
         rtype, rid, ans = str(r.record_type), str(r.record_id), str(r.answer)
         spec = ANSWERS.get(rtype, {}).get(ans)
-        labels = {f.key: f.label for f in spec[2]} if spec else {}
-        details = dict(r.response) if isinstance(r.response, dict) else {}  # type: ignore[arg-type]
+        values = _values(r)
         out.append(OwnerResponseItem(
             id=str(r.id), record_type=rtype, record_id=rid,
             title=titles.get((rtype, rid), rid),
             trigger_label=TRIGGERS.get(str(r.trigger), ('', str(r.trigger)))[1],
             owner_name=str(r.owner_name or ''),
             answer=ans, answer_label=spec[0] if spec else ans,
-            # The form's field order, not JSONB's key order (which sorts by key length).
-            details={
-                **{labels[k]: str(details[k]) for k in labels if k in details},
-                **{k: str(v) for k, v in details.items() if k not in labels},
-            },
+            details=_details(rtype, ans, values),
             responder_name=str(r.responder_name or ''),
             responder_email=str(r.responder_email) if r.responder_email is not None else None,
             responded_at=_iso(r.responded_at),
@@ -384,6 +382,45 @@ async def list_responses(
             reviewed_by=str(r.reviewed_by) if r.reviewed_by is not None else None,
             reviewed_at=_iso(r.reviewed_at),
             review_note=str(r.review_note) if r.review_note is not None else None,
+            suggested_owner=(values.get('suggested_owner') or '').strip() or None if ans == 'not_mine' else None,
+        ))
+    return out
+
+
+def _values(r: OwnerRequest) -> dict[str, str]:
+    raw = dict(r.response) if isinstance(r.response, dict) else {}  # type: ignore[arg-type]
+    return {str(k): str(v) for k, v in raw.items()}
+
+
+def _details(rtype: str, ans: str, values: dict[str, str]) -> dict[str, str]:
+    """Answer fields by their form label, in the form's order (JSONB sorts keys by length)."""
+    spec = ANSWERS.get(rtype, {}).get(ans)
+    labels = {f.key: f.label for f in spec[2]} if spec else {}
+    return {
+        **{labels[k]: values[k] for k in labels if k in values},
+        **{k: v for k, v in values.items() if k not in labels},
+    }
+
+
+async def pending_answers(db: AsyncSession, tenant_id: UUID, rtype: str, record_id: str) -> list[OwnerPendingAnswer]:
+    """Owner answers on one record that wait for the risk team, newest first (record side panels)."""
+    rows = (await db.execute(
+        select(OwnerRequest)
+        .where(OwnerRequest.tenant_id == tenant_id)
+        .where(OwnerRequest.record_type == rtype)
+        .where(OwnerRequest.record_id == record_id)
+        .where(OwnerRequest.review_status == 'pending')
+        .order_by(OwnerRequest.responded_at.desc())
+        .limit(10)
+    )).scalars().all()
+    out: list[OwnerPendingAnswer] = []
+    for r in rows:
+        ans = str(r.answer)
+        spec = ANSWERS.get(rtype, {}).get(ans)
+        out.append(OwnerPendingAnswer(
+            id=str(r.id), answer=ans, answer_label=spec[0] if spec else ans,
+            owner_name=str(r.owner_name or ''), responder_name=str(r.responder_name or ''),
+            responded_at=_iso(r.responded_at), details=_details(rtype, ans, _values(r)),
         ))
     return out
 
@@ -526,4 +563,133 @@ async def close_request(
     req.reviewed_at = datetime.now(timezone.utc)  # type: ignore[assignment]
     req.review_note = body.note  # type: ignore[assignment]
     db.add(_audit(req, user_email, 'OWNER_FOLLOWUP_CLOSED', f"Closed by the risk team: {body.note}"))
+    await db.flush()
+
+
+async def set_owner_email(
+    db: AsyncSession, tenant_id: UUID, request_id: UUID, body: OwnerEmailFix,
+    permissions: dict[str, Any], user_email: str,
+) -> OwnerEmailFixResult:
+    """Awaiting owner, "no working email": save the owner's email on the owner list, give the
+    address another chance after a bounce, and queue that owner's unreachable items again.
+    Urgent items go within minutes, the rest in the next 8 AM summary. The route requires
+    manage_settings (the owner list is workspace configuration)."""
+    req = (await db.execute(
+        select(OwnerRequest).where(OwnerRequest.tenant_id == tenant_id).where(OwnerRequest.id == request_id)
+        .with_for_update()
+    )).scalar_one_or_none()
+    if req is None or str(req.status) != 'unreachable':
+        raise ResourceNotFoundError("This item no longer needs an owner email. Reload the list.")
+    if not _can_review(str(req.record_type), permissions):
+        raise PermissionDeniedError("Permission denied")
+    owner = str(req.owner_name or '')
+    try:
+        email = clean_owner_email(body.email)
+    except ValueError:
+        email = None
+    if not email:
+        raise ValidationError("Enter a valid email, for example name@company.com.")
+    lookups = await get_lookups(db, tenant_id)
+    if not owner or owner not in lookups.risk_owner:
+        raise ValidationError(f"{owner or 'This owner'} is no longer on the Dept/Risk Owner list. Close this item instead.")
+
+    await patch_lookups(db, tenant_id, LookupPatch(risk_owner_emails={**lookups.risk_owner_emails, owner: email}))
+    # Entering it here is a deliberate retry, even when it is the address that bounced.
+    await db.execute(delete(OwnerEmailBounce).where(OwnerEmailBounce.tenant_id == tenant_id)
+                     .where(OwnerEmailBounce.email == email))
+
+    tenant = await db.get(Tenant, tenant_id)
+    paused = not can_email(tenant, local_now(tenant).date())
+    rows = [] if paused else list((await db.execute(
+        select(OwnerRequest).where(OwnerRequest.tenant_id == tenant_id)
+        .where(OwnerRequest.owner_name == owner).where(OwnerRequest.status == 'unreachable')
+        .with_for_update()
+    )).scalars().all())
+    for r in rows:
+        if str(r.record_type) == 'risk':
+            # A bad email typed on the risk itself would win over the owner list. Drop it.
+            risk = (await db.execute(
+                select(Risk).where(Risk.tenant_id == tenant_id).where(Risk.id == str(r.record_id))
+            )).scalar_one_or_none()
+            if risk is not None and str(risk.owner or '') == owner and risk.owner_email is not None \
+                    and str(risk.owner_email).strip().lower() != email:
+                risk.owner_email = None  # type: ignore[assignment]
+        r.status = 'queued'  # type: ignore[assignment]
+        r.send_attempts = 0  # type: ignore[assignment]
+        r.owner_email = email  # type: ignore[assignment]
+    db.add(_audit(req, user_email, 'OWNER_EMAIL_ADDED',
+                  f"Email added for {owner} from Awaiting owner"
+                  + (", sending paused until the plan is renewed" if paused else f", {len(rows)} item(s) queued again")))
+    await db.flush()
+    return OwnerEmailFixResult(owner=owner, email=email, resent=len(rows), paused=paused)
+
+
+# ── Bell: new owner answers for the risk team ─────────────────────────────────
+
+BELL_ITEMS = 20
+BELL_FIRST_DAYS = 14  # a user who never opened the bell sees the last 14 days as unread
+
+
+async def _seen_at(db: AsyncSession, tenant_id: UUID, user_email: str) -> datetime | None:
+    got = (await db.execute(
+        select(NotificationPref.owner_answers_seen_at)
+        .where(NotificationPref.tenant_id == tenant_id)
+        .where(NotificationPref.user_email == user_email.strip().lower())
+    )).scalar_one_or_none()
+    return got if isinstance(got, datetime) else None
+
+
+async def bell_feed(
+    db: AsyncSession, tenant_id: UUID, user_email: str, permissions: dict[str, Any], now: datetime,
+) -> OwnerBell:
+    """Owner answers this user may review: unread count, waiting-for-review count, newest 20.
+    Risk answers need manage_risks, incident answers manage_incidents. Others get an empty bell."""
+    types = [t for t in ('risk', 'incident') if _can_review(t, permissions)]
+    if not types:
+        return OwnerBell(unread=0, needs_review=0, items=[])
+    seen = await _seen_at(db, tenant_id, user_email) or now - timedelta(days=BELL_FIRST_DAYS)
+
+    def base() -> Any:
+        return (select(OwnerRequest)
+                .where(OwnerRequest.tenant_id == tenant_id)
+                .where(OwnerRequest.record_type.in_(types))
+                .where(OwnerRequest.answer.is_not(None)))
+
+    unread = int((await db.execute(
+        select(func.count()).select_from(base().where(OwnerRequest.responded_at > seen).subquery())
+    )).scalar_one())
+    needs_review = int((await db.execute(
+        select(func.count()).select_from(base().where(OwnerRequest.review_status == 'pending').subquery())
+    )).scalar_one())
+    rows = list((await db.execute(
+        base().order_by(OwnerRequest.responded_at.desc()).limit(BELL_ITEMS)
+    )).scalars().all())
+    titles = await _titles(db, tenant_id, rows)
+    items: list[OwnerBellItem] = []
+    for r in rows:
+        rtype, rid = str(r.record_type), str(r.record_id)
+        spec = ANSWERS.get(rtype, {}).get(str(r.answer))
+        answered: datetime | None = r.responded_at  # type: ignore[assignment]
+        items.append(OwnerBellItem(
+            id=str(r.id), record_type=rtype, record_id=rid, title=titles.get((rtype, rid), rid),
+            owner_name=str(r.owner_name or ''), answer_label=spec[0] if spec else str(r.answer),
+            responded_at=_iso(answered), needs_review=str(r.review_status or '') == 'pending',
+            unread=answered is not None and answered > seen,
+        ))
+    return OwnerBell(unread=unread, needs_review=needs_review, items=items)
+
+
+async def mark_bell_seen(db: AsyncSession, tenant_id: UUID, user_email: str, now: datetime) -> None:
+    """Everything answered up to now counts as read for this user."""
+    email = user_email.strip().lower()
+    if not email:
+        return
+    await db.execute(
+        pg_insert(NotificationPref)
+        .values(tenant_id=tenant_id, user_email=email, owner_answers_seen_at=now)
+        .on_conflict_do_update(
+            index_elements=[NotificationPref.tenant_id, NotificationPref.user_email],
+            set_={"owner_answers_seen_at": now},
+        )
+    )
     await db.flush()

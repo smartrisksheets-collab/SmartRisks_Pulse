@@ -5,18 +5,19 @@
 // or that could not be emailed. The backend lists only the record types the user
 // may manage, and re-checks that permission on every action.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  listOwnerResponses, approveOwnerResponse, rejectOwnerResponse, listOwnerAwaiting, closeOwnerRequest,
+  listOwnerResponses, approveOwnerResponse, rejectOwnerResponse, listOwnerAwaiting, closeOwnerRequest, setOwnerEmail,
 } from '../services/ownerLoop';
 import { useLookups } from '../hooks/useLookups';
 import { useToast } from '../hooks/useToast';
 import { usePaged } from '../hooks/usePaged';
 import { Pager } from '../components/ui/Pager';
 import { formatDate } from '../utils/format';
-import { OWNER_AWAITING_PILL, OWNER_FOLLOWUP_TABS, OWNER_REVIEW_PILL } from '../types/ownerLoop';
+import { useCanDo } from '../utils/permissions';
+import { OWNER_AWAITING_PILL, OWNER_BELL_KEY, OWNER_FOLLOWUP_TABS, OWNER_REVIEW_PILL } from '../types/ownerLoop';
 import type { OwnerAwaitingItem, OwnerFollowUpTab, OwnerResponseItem } from '../types/ownerLoop';
 
 const KEY = ['owner-loop', 'responses'] as const;
@@ -32,10 +33,14 @@ function ReviewModal({ item, onClose }: { item: OwnerResponseItem; onClose: () =
   const toast = useToast();
   const { lookups } = useLookups();
   const [note, setNote] = useState('');
-  const [newOwner, setNewOwner] = useState('');
   const pending = item.review_status === 'pending';
   const reassign = pending && item.answer === 'not_mine';
   const owners = (lookups?.risk_owner ?? []).filter(o => o !== item.owner_name);
+  // The owner's suggestion is picked in advance when that name is on the owner list.
+  const suggestedRaw = (item.suggested_owner ?? '').trim();
+  const suggested = owners.find(o => o.toLowerCase() === suggestedRaw.toLowerCase()) ?? '';
+  const [picked, setNewOwner] = useState<string | null>(null);
+  const newOwner = picked ?? suggested;
 
   const decide = useMutation({
     mutationFn: (approve: boolean) => {
@@ -44,6 +49,9 @@ function ReviewModal({ item, onClose }: { item: OwnerResponseItem; onClose: () =
     },
     onSuccess: (_r, approve) => {
       qc.invalidateQueries({ queryKey: KEY });
+      qc.invalidateQueries({ queryKey: OWNER_BELL_KEY });
+      qc.invalidateQueries({ queryKey: ['dashboard', 'home'] });
+      qc.invalidateQueries({ queryKey: [item.record_type === 'incident' ? 'incidents' : 'risks', 'context'] });
       toast(approve ? 'Approved. The record is updated.' : 'Rejected. The record is unchanged.', 'success');
       onClose();
     },
@@ -110,7 +118,12 @@ function ReviewModal({ item, onClose }: { item: OwnerResponseItem; onClose: () =
                     <option value="">Choose from the Dept/Risk Owner list…</option>
                     {owners.map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
-                  <span className="field-hint">Approving moves the {item.record_type} to this owner and emails them.</span>
+                  <span className="field-hint">
+                    {suggestedRaw && !suggested
+                      ? `The owner suggested "${suggestedRaw}", who is not on the Dept/Risk Owner list. Add them in Settings, Taxonomy, or choose someone listed. `
+                      : ''}
+                    Approving moves the {item.record_type} to this owner and emails them.
+                  </span>
                 </div>
               )}
               <div className="field">
@@ -140,7 +153,16 @@ const LOADING = (
 );
 
 function AnswersPanel({ pendingOnly }: { pendingOnly: boolean }) {
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The open answer lives in the URL (?open=<id>), so the bell can link straight to it.
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('open');
+  function setOpenId(id: string | null) {
+    setParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (id) next.set('open', id); else next.delete('open');
+      return next;
+    }, { replace: true });
+  }
   const { data, isLoading, isError } = useQuery({
     queryKey: [...KEY, pendingOnly],
     queryFn: () => listOwnerResponses(pendingOnly),
@@ -149,9 +171,18 @@ function AnswersPanel({ pendingOnly }: { pendingOnly: boolean }) {
   const rows = data ?? [];
   const paged = usePaged(rows);
   const open = rows.find(r => r.id === openId) ?? null;
+  const missing = !!openId && !!data && !open;
+
+  // A linked answer that was reviewed already is no longer under Needs review: look under All answers.
+  useEffect(() => {
+    if (missing && pendingOnly) setParams({ tab: 'all', open: openId ?? '' }, { replace: true });
+  }, [missing, pendingOnly, openId, setParams]);
 
   return (
     <>
+      {missing && !pendingOnly && (
+        <p className="pl-note pl-alert" role="status" style={{ marginBottom: 12 }}>That answer is no longer available. It may have been removed with its record.</p>
+      )}
       <p className="sf-help" style={{ margin: '0 0 12px' }}>
         Answers from owners who used their emailed link. Simple answers are already saved on the record.
         Proposed actions, “already done”, “resolved” and “not mine” wait here for your approval.
@@ -204,10 +235,63 @@ function AnswersPanel({ pendingOnly }: { pendingOnly: boolean }) {
   );
 }
 
+function OwnerEmailPanel({ item, onDone }: { item: OwnerAwaitingItem; onDone: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const canSettings = useCanDo('manage_settings');
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const owner = item.owner_name ?? '';
+  const save = useMutation({
+    mutationFn: () => setOwnerEmail(item.id, email.trim()),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: AWAITING_KEY });
+      qc.invalidateQueries({ queryKey: ['dashboard', 'home'] });
+      qc.invalidateQueries({ queryKey: ['lookups'] });
+      toast(r.paused
+        ? `Email saved for ${r.owner}. Sending waits until the workspace plan is renewed.`
+        : `Email saved for ${r.owner}. ${r.resent} ${r.resent === 1 ? 'item' : 'items'} will be sent again.`, 'success');
+      onDone();
+    },
+    onError: (e: Error) => setError(e.message || 'Could not save the email.'),
+  });
+
+  if (!canSettings) {
+    return (
+      <p className="field-hint" style={{ marginBottom: 16 }}>
+        Ask a settings manager to add {owner}'s email, here or in Settings, Taxonomy. Their items are then sent again.
+      </p>
+    );
+  }
+  return (
+    <div className="ofu-email-panel">
+      <div className="sub-action-title">Add {owner}'s email</div>
+      <div className="field">
+        <label htmlFor="ofu-owner-email">Owner email</label>
+        <input id="ofu-owner-email" type="email" maxLength={254} autoComplete="off" value={email}
+          aria-invalid={error ? true : undefined} aria-describedby="ofu-owner-email-hint"
+          onChange={e => { setEmail(e.target.value); setError(null); }}
+          placeholder="name@company.com" />
+        {error && <p className="ofu-field-error" role="alert">{error}</p>}
+        <span className="field-hint" id="ofu-owner-email-hint">
+          Saved on the owner list for every record {owner} owns. All of {owner}'s items without a working email are sent again:
+          urgent incidents within minutes, the rest in the next 8 AM summary.
+        </span>
+      </div>
+      <div className="sub-actions-bar">
+        <button className="btn btn-primary btn-compact" disabled={save.isPending || !email.trim()} onClick={() => save.mutate()}>
+          {save.isPending ? 'Saving…' : 'Save email and resend'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CloseModal({ item, onClose }: { item: OwnerAwaitingItem; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [note, setNote] = useState('');
+  const needsEmail = item.status === 'unreachable' && !!item.owner_name;
   const close = useMutation({
     mutationFn: () => closeOwnerRequest(item.id, note.trim()),
     onSuccess: () => {
@@ -250,6 +334,8 @@ function CloseModal({ item, onClose }: { item: OwnerAwaitingItem; onClose: () =>
               {item.awaiting_at && `, no answer by ${formatDate(item.awaiting_at)}`}
             </div>
           </div>
+          {needsEmail && <OwnerEmailPanel item={item} onDone={onClose} />}
+          {needsEmail && <div className="sub-action-title ofu-or">Or close it with a note</div>}
           <div className="field">
             <label htmlFor="ofu-close-note">How was it followed up? <span style={{ color: '#ef4444' }}>*</span></label>
             <textarea id="ofu-close-note" maxLength={1000} value={note} onChange={e => setNote(e.target.value)}

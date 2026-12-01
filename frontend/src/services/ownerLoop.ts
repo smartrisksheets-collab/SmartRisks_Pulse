@@ -2,7 +2,7 @@
 
 import { apiGet, apiPatch, apiPost } from './api';
 import type {
-  OwnerAwaitingItem, OwnerLoopSettings, OwnerLoopSettingsPatch, OwnerResponseItem, OwnerReviewDecision,
+  OwnerAwaitingItem, OwnerBell, OwnerEmailFixResult, OwnerLoopSettings, OwnerLoopSettingsPatch, OwnerResponseItem, OwnerReviewDecision,
 } from '../types/ownerLoop';
 
 export async function getOwnerLoopSettings(): Promise<OwnerLoopSettings> {
@@ -31,4 +31,16 @@ export async function listOwnerAwaiting(): Promise<OwnerAwaitingItem[]> {
 
 export async function closeOwnerRequest(id: string, note: string): Promise<{ status: string }> {
   return apiPost<{ status: string }>(`/api/v1/owner-loop/requests/${encodeURIComponent(id)}/close`, { note });
+}
+
+export async function getOwnerBell(): Promise<OwnerBell> {
+  return apiGet<OwnerBell>('/api/v1/owner-loop/bell');
+}
+
+export async function markOwnerBellSeen(): Promise<{ seen: boolean }> {
+  return apiPost<{ seen: boolean }>('/api/v1/owner-loop/bell/seen', {});
+}
+
+export async function setOwnerEmail(id: string, email: string): Promise<OwnerEmailFixResult> {
+  return apiPost<OwnerEmailFixResult>(`/api/v1/owner-loop/requests/${encodeURIComponent(id)}/owner-email`, { email });
 }

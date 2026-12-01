@@ -97,6 +97,8 @@ class OwnerResponseItem(BaseModel):
     reviewed_by: str | None
     reviewed_at: str | None
     review_note: str | None
+    # "Not mine" answers: the name the owner suggested, if any (pre-selects the new owner).
+    suggested_owner: str | None = None
 
 
 class OwnerAwaitingItem(BaseModel):
@@ -129,3 +131,44 @@ class CloseRequest(BaseModel):
 class ReviewDecision(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
     new_owner: str | None = Field(default=None, max_length=200)
+
+
+class OwnerEmailFix(BaseModel):
+    """An email for the owner of an Awaiting owner item, saved on the owner list."""
+    email: str = Field(min_length=3, max_length=254)
+
+
+class OwnerEmailFixResult(BaseModel):
+    owner: str
+    email: str
+    resent: int
+    paused: bool
+
+
+class OwnerBellItem(BaseModel):
+    id: str
+    record_type: str
+    record_id: str
+    title: str
+    owner_name: str
+    answer_label: str
+    responded_at: str | None
+    needs_review: bool
+    unread: bool
+
+
+class OwnerBell(BaseModel):
+    unread: int
+    needs_review: int
+    items: list[OwnerBellItem]
+
+
+class OwnerPendingAnswer(BaseModel):
+    """An owner answer on this record that waits for the risk team (record side panels)."""
+    id: str
+    answer: str
+    answer_label: str
+    owner_name: str
+    responder_name: str
+    responded_at: str | None
+    details: dict[str, str]

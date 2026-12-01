@@ -259,7 +259,7 @@ async def test_register_endpoints(client: AsyncClient, owner_headers: dict, anal
     assert r.status_code == 200 and r.json()["data"]["all"] >= 1
 
     r = await client.get(f"/api/v1/risks/{created['id']}/context", headers=analyst_headers)
-    assert r.status_code == 200 and "score" in r.json()["data"]
+    assert r.status_code == 200 and "score" in r.json()["data"] and r.json()["data"]["owner_answers"] == []
     r = await client.get("/api/v1/risks/R-999/context", headers=owner_headers)
     assert r.status_code == 404 and r.json()["error"] == "Risk R-999 not found"
 

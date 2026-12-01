@@ -8,6 +8,9 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-01: A settings manager can add an owner's email from an Awaiting owner item (user's choice: settings managers only). It saves to the owner list, clears a bounce for that address and a different email typed on the owner's affected risks, and queues all of that owner's unreachable items again.
+- 2026-12-01: An owner answer waiting for review shows on the risk or incident side panel (answer, reason, suggested owner, Review link); a suggested owner on the owner list is picked in advance in the review window.
+- 2026-12-01: The risk team learns of owner answers in the app, not by email: a bell in the top bar (new since each user last opened it), a count on Owner Follow-up and a Home line for answers waiting for review (user's choice).
 - 2026-12-01: One answer per record and owner: a new high severity incident raises only the high severity request, and an answer closes the owner's other live requests for that record.
 - 2026-12-01: When a workspace plan ends, owner links and reminders pause and pick up again after renewal (user's choice); queued requests are still not emailed.
 - 2026-12-01: Resend bounces, complaints and suppressed addresses reach a signed webhook (POST /api/v1/webhooks/resend). The address is blocked per workspace until entered again on the owner list, and its requests move to Awaiting owner.
@@ -2390,3 +2393,9 @@ Raised by: Owner loop batch 5.
 Options: For bounces, poll Resend for each email's status, or receive Resend's webhook. For checking the webhook, add the `svix` package, upgrade `resend` to a version with a helper, or check the signature by hand. For an ended plan, pause links and reminders until renewal, or keep accepting answers that nobody can see.
 Chosen: Resend's webhook, signature checked by hand (HMAC-SHA256 over id, timestamp and raw body, 5-minute window, constant-time compare), tested against Svix's published example. A permanent bounce, a complaint or a suppressed address blocks that address in that workspace, and its open and queued requests move to Awaiting owner. Entering the address again on the owner list unblocks it. Plan ended: pause until renewal (user's choice on the decision card).
 Why: The webhook is free on Resend's plan and reports within seconds, polling would spend the shared 100-a-day API budget. The check is about 20 lines with no new dependency to pin or audit. Pausing matches the rule that an ended workspace is locked, so no answer sits unseen.
+
+**Decision: How the risk team learns an owner answered (December 1, 2026)**
+Raised by: Owner loop batch 6 (user question: "after a risk owner responds, what then?").
+Options: An email to the risk team for each answer, a bell in the app, or both.
+Chosen: In the app only (user's choice on the decision card). A bell in the top bar shows answers that arrived since that user last opened it (stored per user in `notification_prefs.owner_answers_seen_at`, migration 083; a user who never opened it sees the last 14 days as new). Owner Follow-up in the sidebar shows how many answers wait for review, and Home shows the same as a line. Each person sees only the record types they may manage. The bell checks again every minute while the page is open.
+Why: Answers that need a decision are already listed in the app, and a per-answer email would add noise to the shared 100-a-day Resend budget. A per-user seen time means one person opening the bell does not hide new answers from colleagues.

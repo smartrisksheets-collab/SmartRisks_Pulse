@@ -581,13 +581,30 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
                 "3 working days the owner gets one reminder (1 day for High and Critical incidents); with no answer "
                 "after the same again, the item moves to the Awaiting owner tab, together with items that have no "
                 "owner, no owner email, or an email that bounced. Close an item there with a note once you have "
-                "followed it up."
+                "followed it up. If an item says the owner has no working email, a settings manager can enter the "
+                "owner's email in that item's window: it is saved on the owner list, and all of that owner's items "
+                "are sent again (urgent incidents within minutes, the rest in the next 8 AM summary)."
             ),
             where="Sidebar › Owner Follow-up",
             route="/owner-follow-up",
             keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up",
                       "awaiting owner", "reminder", "no answer", "bounced", "bounce"],
-            related=["owner-follow-up"],
+            related=["owner-follow-up", "owner-answer-bell"],
+        ),
+        HelpEntry(
+            id="owner-answer-bell", group="Risk register", title="Owner answer bell", kind="concept",
+            what="The bell in the top bar shows new answers from risk and incident owners.",
+            how=(
+                "The red number counts owner answers since you last opened the bell. Open it to see the newest 20; "
+                "the number then clears. Answers tagged Needs review wait for someone to approve or reject them; "
+                "click one to open it on Owner Follow-up. The Owner Follow-up menu item shows how many answers "
+                "still need review, and Home shows the same. You see risk answers if you can manage risks, and "
+                "incident answers if you can manage incidents."
+            ),
+            where="Top bar › bell",
+            route="/owner-follow-up",
+            keywords=["bell", "notification", "notifications", "owner answer", "new answer", "alert", "unread"],
+            related=["owner-responses"],
         ),
         HelpEntry(
             id="incident-submission-link", group="Incidents", title="Incident reporting link", module=INCIDENT,

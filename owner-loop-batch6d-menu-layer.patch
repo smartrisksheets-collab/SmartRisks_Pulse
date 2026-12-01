@@ -1,0 +1,35 @@
+diff --git a/docs/SMARTRISK_V2_BUILD.md b/docs/SMARTRISK_V2_BUILD.md
+index 699cd8f..f2041d6 100644
+--- a/docs/SMARTRISK_V2_BUILD.md
++++ b/docs/SMARTRISK_V2_BUILD.md
+@@ -74,6 +74,7 @@ Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user
+ - Batch 6 (migration 083): owner answer bell in the top bar (new answers since the user last opened it, newest 20, opens the answer on Owner Follow-up), a count of answers waiting for review on Owner Follow-up in the sidebar, and a Home line. `GET /api/v1/owner-loop/bell`, `POST /api/v1/owner-loop/bell/seen` (`services/owner_respond.bell_feed`, `mark_bell_seen`); Home `owner_awaiting.review_risks` and `review_incidents`. Owner Follow-up opens an answer from `?open=<id>`. Tests: `tests/test_owner_loop_bell.py` (7); full suite 373 passed.
+ - Batch 6b (follow-up patch): risk and incident side panels show owner answers waiting for review (`owner_respond.pending_answers`, `owner_answers` on both context responses, `components/ownerLoop/PendingOwnerAnswers.tsx`); the review window picks the owner's suggested owner in advance when it is on the owner list (`OwnerResponseItem.suggested_owner`).
+ - Batch 6c (follow-up patch): an Awaiting owner item with no working email takes the owner's email in its window (`POST /api/v1/owner-loop/requests/{id}/owner-email`, manage_settings plus the record type's permission, `owner_respond.set_owner_email`). The email goes on the owner list, its bounce is cleared, and that owner's unreachable items are queued again (urgent within minutes, the rest at 8 AM). Tests: `tests/test_owner_loop_email_fix.py` (6).
++- Batch 6d (follow-up patch): the top bar sits above sticky table headers (z-index 30, was 5), so the bell list and the user menu no longer open under a table header (`index.css`).
+ 
+ **Batches left:** none. Next: the click-by-click test script.
+ 
+diff --git a/docs/SMARTRISK_V2_CHECKS.md b/docs/SMARTRISK_V2_CHECKS.md
+index b3e774d..4885d91 100644
+--- a/docs/SMARTRISK_V2_CHECKS.md
++++ b/docs/SMARTRISK_V2_CHECKS.md
+@@ -171,3 +171,4 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
+ | 2026-12-01 | F15 | Owner answers reached the record but nobody was told; the team had to open Owner Follow-up to find them (user report). Fixed in batch 6 with the bell, sidebar count and Home line. |
+ | 2026-12-01 | F12 | An owner's "Not mine" answer and suggested owner were only on Owner Follow-up; the incident panel showed nothing, so the user thought it was lost (user report). Any answer that waits on a record now shows on that record's panel. Fixed in batch 6b. |
+ | 2026-12-01 | F14 | An Awaiting owner item said "Owner has no working email" but offered no way to fix it there; the user had to leave for Settings, Taxonomy (user report). A status that names a missing value now offers to fill it in where it is shown. Fixed in batch 6c. |
++| 2026-12-01 | F15 | The top bar (z-index 5) tied with sticky table headers (z-index 5), so the bell list and other top bar menus opened under a table header (user report). The top bar now sits at 30, above sticky content and below modals (50) and panels. Any new sticky or layered element checks its z-index against the top bar. |
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index 3e3b5a1..4e3f09b 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -623,7 +623,8 @@ img { display: block; max-width: 100%; }
+ ============================================================ */
+ 
+ .topbar {
+-  position: sticky; top: 0; z-index: 5;
++  /* Above sticky table headers (5) so its menus open over the page; below modals (50) and panels. */
++  position: sticky; top: 0; z-index: 30;
+   background: var(--pl-bg-card);
+   border-bottom: 1px solid var(--pl-border);
+   padding: 14px 24px;

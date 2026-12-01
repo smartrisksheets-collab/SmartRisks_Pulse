@@ -13,6 +13,7 @@ import { PROFILE_NAME_FALLBACK } from '../../utils/constants';
 import { SETUP_STATUS_LABEL } from '../../utils/setupSteps';
 import { initialsOf } from '../home/links';
 import AskPulse from '../help/AskPulse';
+import NotificationBell from './NotificationBell';
 
 interface TopbarProps { title?: string; }
 
@@ -103,6 +104,7 @@ export default function Topbar({ title = 'Dashboard' }: TopbarProps) {
         )}
 
         <AskPulse />
+        <NotificationBell />
 
         <button
           className="topbar-theme-btn"

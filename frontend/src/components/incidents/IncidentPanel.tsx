@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import type { IncidentRow, IncidentStage } from '../../types/incident';
+import PendingOwnerAnswers from '../ownerLoop/PendingOwnerAnswers';
 import { getIncidentContext, generateAIActions, generateAIImpact } from '../../services/incidents';
 import { formatDate, formatExposure } from '../../utils/format';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -112,6 +113,8 @@ export default function IncidentPanel({
 
         <div className="pl-panel-body">
           {ctx.isError && <p className="pl-note pl-alert" role="alert">This incident could not be loaded. It may have been deleted.</p>}
+
+          {c && <PendingOwnerAnswers answers={c.owner_answers ?? []} record="incident" canReview={canManage} />}
 
           {c && (
             <section className="pl-sect">

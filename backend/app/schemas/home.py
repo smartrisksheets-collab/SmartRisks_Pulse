@@ -78,6 +78,9 @@ class HomeOwnerAwaiting(BaseModel):
     # Owner follow-ups the risk team has to pick up (no answer after reminder, no owner, no email).
     risks: int = 0
     incidents: int = 0
+    # Owner answers waiting for the risk team to approve or reject (batch 6).
+    review_risks: int = 0
+    review_incidents: int = 0
 
 
 class HomeResponse(BaseModel):

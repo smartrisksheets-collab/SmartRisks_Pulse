@@ -388,5 +388,7 @@ async def get_home(
         owner_awaiting=HomeOwnerAwaiting(
             risks=awaiting["risks"] if has_risk else 0,
             incidents=awaiting["incidents"] if has_incident else 0,
+            review_risks=awaiting["review_risks"] if has_risk else 0,
+            review_incidents=awaiting["review_incidents"] if has_incident else 0,
         ),
     )

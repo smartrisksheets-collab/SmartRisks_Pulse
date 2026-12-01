@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import type { Risk } from '../../types/risk';
 import { getRiskContext } from '../../services/risks';
+import PendingOwnerAnswers from '../ownerLoop/PendingOwnerAnswers';
 import { formatDate, formatExposure } from '../../utils/format';
 import { useSettingsStore } from '../../store/settingsStore';
 import { severityChip } from '../analytics/format';
@@ -89,6 +90,8 @@ export default function RiskPanel({
         </div>
 
         <div className="pl-panel-body">
+          {ctx.data && <PendingOwnerAnswers answers={ctx.data.owner_answers ?? []} record="risk" canReview={canManage} />}
+
           <section className="pl-sect">
             <h3 className="pl-label">How it scores</h3>
             <div className="pl-rr-scores">

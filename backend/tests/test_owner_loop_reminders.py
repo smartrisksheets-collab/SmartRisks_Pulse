@@ -311,7 +311,7 @@ async def test_awaiting_list_close_and_home_count(session: AsyncSession, seed: d
         description="No owner yet on this incident", category="Compliance", severity="Low",
         reported_by="Tunde", reported_at=date.today(), assigned_to=None), ACTOR)
 
-    assert await svc.team_counts(session, tid) == {"risks": 2, "incidents": 0}
+    assert {k: v for k, v in (await svc.team_counts(session, tid)).items() if k in ("risks", "incidents")} == {"risks": 2, "incidents": 0}
     items = await respond_svc.list_awaiting(session, tid, ALL)
     labels = {i.record_id: i.status_label for i in items if i.record_type == "risk"}
     assert labels == {r_none: "Owner has no working email", r_wait: "No answer after reminder"}
@@ -331,7 +331,7 @@ async def test_awaiting_list_close_and_home_count(session: AsyncSession, seed: d
     assert (req.status, req.review_note, req.reviewed_by) == ("cancelled", "Called Ada, done", ACTOR)
     with pytest.raises(ResourceNotFoundError):
         await respond_svc.close_request(session, tid, wait_id, CloseRequest(note="again"), ALL, ACTOR)
-    assert await svc.team_counts(session, tid) == {"risks": 1, "incidents": 0}
+    assert {k: v for k, v in (await svc.team_counts(session, tid)).items() if k in ("risks", "incidents")} == {"risks": 1, "incidents": 0}
     with pytest.raises(ValueError):
         CloseRequest(note="   ")
 
@@ -345,7 +345,7 @@ async def test_awaiting_routes_and_home_field(client: AsyncClient, owner_headers
     r = await client.post(f"/api/v1/owner-loop/requests/{uuid.uuid4()}/close", json={"note": ""}, headers=owner_headers)
     assert r.status_code == 422
     r = await client.get("/api/v1/home", headers=owner_headers)
-    assert r.status_code == 200 and set(r.json()["data"]["owner_awaiting"]) == {"risks", "incidents"}
+    assert r.status_code == 200 and set(r.json()["data"]["owner_awaiting"]) == {"risks", "incidents", "review_risks", "review_incidents"}
     r = await client.get("/api/v1/owner-loop/awaiting")
     assert r.status_code in (401, 403)
 

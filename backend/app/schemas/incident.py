@@ -6,6 +6,7 @@ from decimal import Decimal
 from uuid import UUID
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
+from app.schemas.owner_loop import OwnerPendingAnswer
 from app.schemas.risk import TITLE_MAX
 from app.services.clock import ensure_not_future
 from app.services.incident_status import (
@@ -439,6 +440,8 @@ class IncidentContext(BaseModel):
     link_note: str
     suggested_risks: list[IncidentRiskRef]
     history: list[IncidentHistoryItem]
+    # Owner answers that wait for the risk team (filled by the route).
+    owner_answers: list[OwnerPendingAnswer] = Field(default_factory=list)
 
 
 class TargetPreviewRequest(BaseModel):

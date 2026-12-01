@@ -89,6 +89,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F12 | Never ship mockup sample values. Every element maps to real backend data. |
 | F13 | Text colour on cards and modals uses `var(--accent-text)` or `var(--text)`, never `var(--navy)` or `var(--accent)` (those stay dark navy in dark mode). |
 | F14 | A save that fails says why wherever the user is: a toast, the error in the sticky or top banner beside its Save button, and the bad field marked, scrolled into view and focused. Never only a line at the bottom of the page. |
+| F15 | A count shown in more than one place (bell, sidebar, Home) comes from one backend query, and every action that changes it (approve, reject, mark seen) refreshes all of them. |
 
 ## G. Browser check (every new screen or email)
 
@@ -167,3 +168,7 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-01 | C3 | First draft of migration 082 turned RLS on but missed the `REVOKE` block. Caught in self review before delivery. |
 | 2026-12-01 | B10 | Writing the test script found that a new high severity incident sent its owner 2 emails (assigned and high severity), and answering one left the other live, so a reminder asked again. Now one email, and an answer closes the owner's other links for that record (batch 5b). |
 | 2026-12-01 | F14 | Taxonomy: an invalid owner email showed its error only under the bottom Save button, so a user who clicked "Save now" at the top saw nothing happen (user report). Fixed in batch 5c. |
+| 2026-12-01 | F15 | Owner answers reached the record but nobody was told; the team had to open Owner Follow-up to find them (user report). Fixed in batch 6 with the bell, sidebar count and Home line. |
+| 2026-12-01 | F12 | An owner's "Not mine" answer and suggested owner were only on Owner Follow-up; the incident panel showed nothing, so the user thought it was lost (user report). Any answer that waits on a record now shows on that record's panel. Fixed in batch 6b. |
+| 2026-12-01 | F14 | An Awaiting owner item said "Owner has no working email" but offered no way to fix it there; the user had to leave for Settings, Taxonomy (user report). A status that names a missing value now offers to fill it in where it is shown. Fixed in batch 6c. |
+| 2026-12-01 | F15 | The top bar (z-index 5) tied with sticky table headers (z-index 5), so the bell list and other top bar menus opened under a table header (user report). The top bar now sits at 30, above sticky content and below modals (50) and panels. Any new sticky or layered element checks its z-index against the top bar. |

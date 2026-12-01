@@ -139,6 +139,16 @@ export function OwnerAwaiting({ risks, incidents }: { risks: number; incidents: 
   );
 }
 
+export function OwnerReview({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <p className="pl-note pl-alert" role="status">
+      {count} owner {count === 1 ? 'answer needs' : 'answers need'} your review.{' '}
+      <Link to="/owner-follow-up" className="pl-link-strong">Review answers</Link>
+    </p>
+  );
+}
+
 // ── Where the risk sits ──────────────────────────────────────────────────────
 
 function Tags({ tags }: { tags: string[] }) {
