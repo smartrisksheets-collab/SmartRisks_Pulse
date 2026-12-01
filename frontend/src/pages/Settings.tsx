@@ -10,6 +10,7 @@ import type { SettingsData, SettingsUpdate } from "../types/settings";
 import WorkspaceSettings from "../components/settings/WorkspaceSettings";
 import LookupEditor from "../components/settings/LookupEditor";
 import NotificationPrefs from "../components/settings/NotificationPrefs";
+import OwnerLoopSettings from "../components/settings/OwnerLoopSettings";
 import MatrixSettings from "../components/settings/MatrixSettings";
 import ControlEffectivenessSettings from "../components/settings/ControlEffectivenessSettings";
 import AppetiteSettings from "../components/settings/AppetiteSettings";
@@ -823,6 +824,7 @@ const TABS = [
   { id: "tax",     label: "Taxonomy",              icon: "tags"        },
   { id: "appetite", label: "Risk Appetite",        icon: "gauge"       },
   { id: "inc-sev", label: "Incident Severity & SLA", icon: "shield-alert" },
+  { id: "owner",   label: "Owner Follow-up",       icon: "bell"        },
   { id: "roles",   label: "Users & Roles",         icon: "users"       },
   { id: "ai",      label: "AI & Automation",       icon: "sparkles"    },
   { id: "brief",   label: "Risk Brief",            icon: "mail"        },
@@ -919,6 +921,9 @@ export default function Settings() {
           </div>
           <div className={`tab-panel${activeTab === "inc-sev" ? " active" : ""}`}>
             <IncidentSeveritySettings />
+          </div>
+          <div className={`tab-panel${activeTab === "owner" ? " active" : ""}`}>
+            <OwnerLoopSettings />
           </div>
         </div>
       </div>

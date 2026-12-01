@@ -924,6 +924,66 @@ def send_escalation_alert(
     return True
 
 
+def send_owner_request_email(
+    *,
+    to: str,
+    workspace: str,
+    record_type: str,
+    url: str,
+    days: int,
+    ref: str,
+    title: str,
+    rating: str,
+    due: str,
+    ask: str,
+    reason: str,
+) -> bool:
+    """Owner follow-up email: reference, title, why, rating, due date and one Respond button.
+
+    No description, notes or figures, because the owner may be outside the organisation.
+    True when Resend accepted it.
+    """
+    if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL or not to:
+        return False
+    _init()
+    noun = 'risk' if record_type == 'risk' else 'incident'
+    rating_label = 'Rating' if record_type == 'risk' else 'Severity'
+    due_label = 'Target date' if record_type == 'risk' else 'Resolve by'
+
+    def _row(label: str, value: str) -> str:
+        return (
+            f"<tr><td style='padding:4px 14px 4px 0;color:#5a6b8c;font-size:13px;'>{_esc(label)}</td>"
+            f"<td style='padding:4px 0;font-size:13px;color:#1F2854;'>{_esc(value)}</td></tr>"
+        )
+
+    body = (
+        '<tr><td style="padding:28px 36px;">'
+        f'<p style="font-size:15px;color:#1F2854;margin:0 0 10px;font-weight:700;">Action needed on {noun} {_esc(ref)}</p>'
+        f'<p style="font-size:14px;color:#334155;margin:0 0 14px;">{_esc(reason)}</p>'
+        "<table style='border-collapse:collapse;margin:0 0 16px;'>"
+        + _row('Reference', ref) + _row('Title', title) + _row(rating_label, rating or 'Not set')
+        + _row(due_label, due) +
+        '</table>'
+        f'<p style="font-size:14px;color:#334155;margin:0 0 20px;">{_esc(ask)}</p>'
+        f'<a href="{_esc(url)}" style="display:inline-block;background:#01b88e;color:#ffffff;'
+        'padding:12px 26px;border-radius:10px;font-size:14px;font-weight:700;text-decoration:none;">Respond</a>'
+        f'<p style="font-size:12px;color:#94a3b8;margin:18px 0 0;">This link works for {days} days and only for this {noun}.'
+        ' The full record is behind the link.</p>'
+        '</td></tr>'
+    )
+    try:
+        resend.Emails.send({
+            "from": settings.RESEND_FROM_EMAIL,
+            "to": [to],
+            "subject": f"[{workspace}] Action needed: {ref}",
+            "html": _ext_wrap(_esc(workspace), body),
+        })
+    except Exception:
+        logger.warning("send_owner_request_email failed | ref=%s", ref)
+        return False
+    return True
+
+
 async def send_brief_email(
     to: str,
     bcc: list[str],

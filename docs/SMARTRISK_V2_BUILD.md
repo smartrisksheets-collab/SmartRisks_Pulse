@@ -16,12 +16,12 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batch 1 of 5 (owner emails, migration 078) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 1 (owner emails) works on staging and SQL 078 ran in Supabase, then start batch 2 (triggers, owner email, response tokens, Settings switches). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batch 1 (owner emails, migration 078) on staging, batch 2 (triggers and send queue, migration 079) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 2 (owner triggers and emails) works on staging and SQL 079 ran in Supabase, then start batch 3 (response page and risk team queue). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
 
 ---
 
-### Session 35: December 1, 2026, Owner Response Loop Batch 1 (Owner Emails)
+### Session 35: December 1, 2026, Owner Response Loop Batches 1 and 2 (Owner Emails, Triggers)
 
 Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.
 
@@ -33,9 +33,17 @@ Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user 
 - Settings, Risk Configuration: Owner Emails card under Dept/Risk Owner.
 - Tests: `tests/test_owner_emails.py` (7).
 
-**Batches left:** 2 triggers, owner email, response tokens, Settings switches. 3 response page and risk team queue. 4 working-day reminders, Awaiting owner response list, Home count, daily digest. 5 bounces, expired plans, edge cases.
+**2. Triggers, owner email, send queue, Settings switches (migration 079)**
+- `owner_requests` and `owner_loop_settings` tables (RLS on). `services/owner_loop.py`: 6 triggers (risk escalated or over appetite, action due, incident assigned, high severity, resolution overdue, closure incomplete off by default), de-duplication by event key, 7-day cool-down, self, unreachable, no owner and ended-plan rules.
+- Hooks in `services/risk.py` (create, update; bulk import skipped) and `services/incident.py` (create, update, so promotion from the external link is covered).
+- Jobs: `job_owner_loop_scan` (06:30 UTC daily), `job_owner_loop_send` (every 2 minutes). Email `send_owner_request_email` in `services/email.py`.
+- `GET/PATCH /api/v1/owner-loop/settings`; Settings tab Owner Follow-up.
+- Tests: `tests/test_owner_loop_triggers.py` (17). Stray `owner-loop-batch1-owner-emails.patch` removed from the repo root.
+- The Respond link goes to `/respond/<token>`, built in batch 3.
 
-**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql` in Supabase (staging, then production after main deploys).
+**Batches left:** 3 response page and risk team queue. 4 working-day reminders, Awaiting owner response list, Home count, daily digest. 5 bounces, expired plans, edge cases.
+
+**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql` and `079_owner_requests.sql` in Supabase (staging, then production after main deploys).
 
 ---
 

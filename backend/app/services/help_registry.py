@@ -552,6 +552,18 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             keywords=["sla", "target", "breach", "overdue", "resolution time", "escalation"],
         ),
         HelpEntry(
+            id="owner-follow-up", group="Settings", title="Owner follow-up emails", kind="setting",
+            what="Emails that ask a risk or incident owner to respond when their item needs action.",
+            how=(
+                "Choose which events email the owner: a risk escalated or over appetite, an action due in 7 days "
+                "or overdue, an incident assigned, rated high, overdue or closed incomplete. Owner emails are set "
+                "in Taxonomy under Dept/Risk Owner. An owner without an email is flagged to the risk team instead."
+            ),
+            where="Settings › Owner Follow-up",
+            route="/settings?tab=owner", requires=MANAGE_SETTINGS,
+            keywords=["owner email", "follow up", "notify owner", "reminder", "respond", "owner loop"],
+        ),
+        HelpEntry(
             id="incident-submission-link", group="Incidents", title="Incident reporting link", module=INCIDENT,
             what="A link that lets anyone report an incident without an account.",
             how=(

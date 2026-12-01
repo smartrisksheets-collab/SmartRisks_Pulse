@@ -58,6 +58,7 @@ from app.api.v1.routes.help import router as help_router
 from app.api.v1.routes.onboarding import router as onboarding_router
 from app.api.v1.routes.profile import router as profile_router
 from app.api.v1.routes.join import router as join_router
+from app.api.v1.routes.owner_loop import router as owner_loop_router
 from app.scheduler.jobs import (
     job_incident_escalation,
     job_daily_snapshot,
@@ -68,6 +69,8 @@ from app.scheduler.jobs import (
     job_orphan_logo_sweep,
     job_trial_cleanup,
     job_help_gaps_report,
+    job_owner_loop_scan,
+    job_owner_loop_send,
 )
 
 
@@ -93,6 +96,9 @@ async def lifespan(_app: FastAPI):
     # Brief dispatch — every hour 07:00 to 10:00 UTC; each job checks per-tenant send time
     scheduler.add_job(single_run("brief_send", job_brief_send),        "cron", minute=0,  id="brief_send")
     scheduler.add_job(single_run("incident_escalation", job_incident_escalation), "cron", minute=0,              id="incident_escalation")
+    # Owner response loop: date triggers at 06:30 UTC, send queue every 2 minutes
+    scheduler.add_job(single_run("owner_loop_scan", job_owner_loop_scan), "cron", hour=6, minute=30, id="owner_loop_scan")
+    scheduler.add_job(single_run("owner_loop_send", job_owner_loop_send), "cron", minute="*/2", id="owner_loop_send")
     scheduler.add_job(single_run("trial_cleanup", job_trial_cleanup),        "cron", hour=5, minute=0,      id="trial_cleanup")
     # Ask Pulse unanswered questions, 07:30 UTC on Mondays
     scheduler.add_job(single_run("help_gaps_report", job_help_gaps_report), "cron", day_of_week="mon", hour=7, minute=30, id="help_gaps_report")
@@ -254,6 +260,7 @@ app.include_router(help_router,            prefix="/api/v1")
 app.include_router(onboarding_router,      prefix="/api/v1")
 app.include_router(profile_router,         prefix="/api/v1")
 app.include_router(join_router,            prefix="/api/v1")
+app.include_router(owner_loop_router,      prefix="/api/v1")
 
 app.include_router(admin_auth_router,       prefix="/api")
 app.include_router(admin_overview_router,   prefix="/api")

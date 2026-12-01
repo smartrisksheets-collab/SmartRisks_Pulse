@@ -1,0 +1,48 @@
+# app/models/owner_request.py
+
+import uuid
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
+from sqlalchemy.sql import func
+from app.db.base import Base
+
+
+class OwnerRequest(Base):
+    """One owner follow-up per record, trigger and event (migration 079)."""
+    __tablename__ = "owner_requests"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "record_type", "record_id", "trigger", "event_key",
+                         name="uq_owner_requests_event"),
+    )
+
+    id            = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id     = Column(PG_UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    record_type   = Column(Text, nullable=False)
+    record_id     = Column(Text, nullable=False)
+    trigger       = Column(Text, nullable=False)
+    event_key     = Column(Text, nullable=False, server_default="")
+    owner_name    = Column(Text)
+    owner_email   = Column(Text)
+    status        = Column(Text, nullable=False, server_default="queued")
+    token_hash    = Column(Text, unique=True)
+    expires_at    = Column(DateTime(timezone=True))
+    send_attempts = Column(Integer, nullable=False, server_default="0")
+    sent_at       = Column(DateTime(timezone=True))
+    reminded_at   = Column(DateTime(timezone=True))
+    awaiting_at   = Column(DateTime(timezone=True))
+    responded_at  = Column(DateTime(timezone=True))
+    responded_by  = Column(Text)
+    response      = Column(JSONB)
+    created_by    = Column(Text)
+    created_at    = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at    = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class OwnerLoopSettings(Base):
+    """Per-workspace owner loop trigger switches (migration 079)."""
+    __tablename__ = "owner_loop_settings"
+
+    tenant_id  = Column(PG_UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    triggers   = Column(JSONB, nullable=False, server_default="{}")
+    updated_by = Column(Text)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

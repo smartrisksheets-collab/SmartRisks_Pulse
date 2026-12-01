@@ -42,6 +42,7 @@ from app.schemas.incident import (
 )
 from app.schemas.risk import display_title
 from app.services.recycle import soft_delete
+from app.services import owner_loop
 from app.services.incident_severity import (
     compute_breach,
     get_sla_map,
@@ -472,6 +473,8 @@ async def create_incident(
         f'Logged as {inc.status}: {display_title(payload.title, payload.description, inc_id)[:60]}',
     )
 
+    await owner_loop.on_incident_saved(db, tenant_id, inc, created_by, before=None)
+
     return IncidentResponse.model_validate(inc)
 
 
@@ -506,6 +509,7 @@ async def update_incident(
             changes['control_outcome'] = None   # an outcome describes a linked risk's control
 
     old_status = normalise_status(str(inc.status or ''))
+    before = owner_loop.incident_snapshot(inc)
     for field, value in changes.items():
         setattr(inc, field, value)
 
@@ -526,6 +530,8 @@ async def update_incident(
         else f'Updated {", ".join(sorted(changes)) or "nothing"}'
     )
     await _audit(db, tenant_id, updated_by, 'UPDATE', incident_id, summary[:200])
+
+    await owner_loop.on_incident_saved(db, tenant_id, inc, updated_by, before=before)
 
     return IncidentResponse.model_validate(inc)
 

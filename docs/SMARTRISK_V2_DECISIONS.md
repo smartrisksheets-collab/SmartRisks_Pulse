@@ -8,6 +8,9 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-01: Owner requests are queued in owner_requests (migration 079) and emailed by a 2-minute scheduler job, so a rolled-back save never sends. One row per record, trigger and event; escalation and high severity also cool down for 7 days. Only a SHA-256 hash of the 14-day link token is stored.
+- 2026-12-01: Bulk risk import never fires owner triggers. An owner who made the change gets no email (logged only). No owner, no email, or an ended plan is recorded as no_owner, unreachable or blocked_plan.
+- 2026-12-01: Owner follow-up switches live in owner_loop_settings per workspace, in a new Settings tab, saved per switch (manage_settings).
 - 2026-12-01: Only Feature 2 of Eddu's brief (owner response loop) is built, in 5 batches; Feature 1 (AI insight approval) is on hold.
 - 2026-12-01: Owner emails live beside the owner names in lookups.risk_owner_emails (migration 078), backfilled from each owner's latest valid risk email. One resolver (services/lookup.resolve_owner_email) decides an owner's email: a valid email on the record wins, else the list's email.
 - 2026-12-01: Owner loop v1 triggers: Escalate and appetite breach are one trigger, Control stale is dropped (no control records), Action due uses the risk's single target_date. Move Resend to Pro ($20/month) before go-live.
@@ -2351,3 +2354,9 @@ Raised by: Partner Eddu's brief "AI Insights approval and closing the loop with 
 Options: Owner emails as a new owners table, as a JSONB map beside the existing names, or stamped on every risk and incident. Incident emails as a new column or from the owner list.
 Chosen: A JSONB map `lookups.risk_owner_emails` beside `lookups.risk_owner`, edited in Settings under the owner list, backfilled from risks.owner_email (migration 078). The 15 files that read owner names are unchanged. Emails are resolved at send time by one function, so a corrected email reaches every open item. Escalate and appetite breach are one trigger, Control stale is out of v1, and Resend moves to Pro before go-live because the free plan caps all workspaces together at 100 emails a day.
 Why: Smallest change that gives every owner an email, with one source of truth and no copies to drift.
+
+**Decision: Owner loop triggers and send queue (December 1, 2026)**
+Raised by: Owner loop batch 2.
+Options: Send the owner email inside the save, or queue it and send after commit.
+Chosen: Queue. Each trigger adds an owner_requests row (unique per record, trigger and event key such as the target date), and job_owner_loop_send emails queued rows every 2 minutes, retrying up to 5 times before marking the owner unreachable. Escalation (matrix escalate band or over appetite) and high severity fire only on the save that crosses the line, with a 7-day cool-down. Action due and resolution overdue come from a daily scan at 06:30 UTC on each workspace's local date. Bulk import does not fire. The email holds the reference, title, rating, due date and one Respond button, never the description.
+Why: An email that leaves before the save commits cannot be taken back, and a unique row per event makes duplicate emails impossible even when two saves race.

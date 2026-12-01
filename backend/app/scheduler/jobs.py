@@ -28,6 +28,52 @@ async def _get_all_tenant_ids() -> list:
     return list(rows)
 
 
+# ── jobs: owner response loop ─────────────────────────────────────────────
+
+async def job_owner_loop_scan() -> None:
+    """Daily: action due (7 days ahead, then overdue) and incident resolution overdue.
+    Each workspace is scanned on its own local date."""
+    from app.services import owner_loop
+    from app.services.clock import local_now
+
+    for tid in await _get_all_tenant_ids():
+        try:
+            async with AsyncSessionLocal() as db:
+                async with db.begin():
+                    tenant = await db.get(Tenant, tid)
+                    today = local_now(tenant).date()
+                    raised = await owner_loop.scan_dates(db, tid, today)
+                    if raised:
+                        logger.info("owner_loop_scan | tenant=%s | raised=%d", tid, raised)
+        except Exception:
+            logger.exception("job_owner_loop_scan failed for tenant=%s", tid)
+
+
+async def job_owner_loop_send() -> None:
+    """Every 2 minutes: email queued owner requests, one transaction per request,
+    so one failure never holds back the rest."""
+    from app.models.owner_request import OwnerRequest
+    from app.services import owner_loop
+
+    async with AsyncSessionLocal() as db:
+        ids = await owner_loop.queued_ids(db)
+    for rid in ids:
+        try:
+            async with AsyncSessionLocal() as db:
+                async with db.begin():
+                    req = (await db.execute(
+                        select(OwnerRequest)
+                        .where(OwnerRequest.id == rid)
+                        .where(OwnerRequest.status == 'queued')
+                        .with_for_update(skip_locked=True)
+                    )).scalar_one_or_none()
+                    if req is None:
+                        continue
+                    await owner_loop.send_one(db, req, datetime.now(timezone.utc).date())
+        except Exception:
+            logger.exception("job_owner_loop_send failed for request=%s", rid)
+
+
 # ── job: daily per-risk snapshot ───────────────────────────────────────────
 
 async def job_daily_snapshot() -> None:
