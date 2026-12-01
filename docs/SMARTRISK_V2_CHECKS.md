@@ -66,6 +66,8 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | D5 | HTTP tests that get a 4xx wait for the fire-and-forget `api_error_log` write (`_drain_error_log_writes` fixture), or the session teardown hangs on a lock. |
 | D6 | After `expire_all()` or `expire()`, never touch an expired ORM attribute outside an awaited query (MissingGreenlet). Re-read with `populate_existing` or `await session.refresh(obj)`. |
 | D7 | If a run is killed, recreate the test database before the next run. Leftover rows cause false failures. |
+| D8 | In a test module that uses the async `session` fixture, put plain (non-async) tests after the async ones. Placed first, they leave the shared event loop unset and every async teardown fails with "attached to a different loop". |
+| D9 | Time-based rules (working days, 8 AM runs, reminders) are tested with an explicit `now` passed in, across a weekend and in a non-UTC workspace. Never depend on the real clock. |
 
 ## F. Frontend
 
@@ -83,6 +85,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F10 | Loading, empty, error and success states all render, including 410, 422 and 429 answers on public pages. |
 | F11 | Forms: labels tied to inputs (`htmlFor`), `maxLength` matching the backend limit, `min` on dates matching the backend rule, error shown with `role="alert"`. |
 | F12 | Never ship mockup sample values. Every element maps to real backend data. |
+| F13 | Text colour on cards and modals uses `var(--accent-text)` or `var(--text)`, never `var(--navy)` or `var(--accent)` (those stay dark navy in dark mode). |
 
 ## G. Browser check (every new screen or email)
 
@@ -152,3 +155,6 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-01 | B15 | Owner answer details came back in JSONB key order, not the form's order. |
 | 2026-12-01 | F6 | Owner Follow-up title used `var(--navy)` and was invisible in dark mode. The same pattern exists in `TriageQueue.tsx`, `TokenManager.tsx` and `RecycleBinModal.tsx` (not yet fixed). |
 | 2026-12-01 | S9, B10 | Review found that editing a record's owner left the old owner's queued email and open link alive, and a new owner of a still-escalated risk was never asked. Owner changes now close other owners' requests and ask the new owner once. |
+| 2026-12-01 | F13 | Dark-mode titles fixed on Submissions Inbox, Submission Links and Recycle Bin (batch 4). Rule added so it does not come back. |
+| 2026-12-01 | D8 | Batch 4 tests: plain parametrised tests placed first made every async teardown fail. |
+| 2026-12-01 | B10 | A reminder needs a link, but only the link's hash is stored. The reminder issues a new link and keeps the first one valid (`prev_token_hash`), instead of storing raw tokens. |

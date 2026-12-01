@@ -74,6 +74,12 @@ class HomeSetup(BaseModel):
     first_run: bool = True
 
 
+class HomeOwnerAwaiting(BaseModel):
+    # Owner follow-ups the risk team has to pick up (no answer after reminder, no owner, no email).
+    risks: int = 0
+    incidents: int = 0
+
+
 class HomeResponse(BaseModel):
     first_name: str | None = None
     workspace: str = ""
@@ -94,3 +100,4 @@ class HomeResponse(BaseModel):
     incident_feed: list[IncidentFeedEntry] = Field(default_factory=list)
     brief: UnifiedBriefResponse | None = None
     setup: HomeSetup = Field(default_factory=HomeSetup)
+    owner_awaiting: HomeOwnerAwaiting = Field(default_factory=HomeOwnerAwaiting)

@@ -345,17 +345,23 @@ async def test_settings_endpoints_envelope(client: AsyncClient, owner_headers: d
 
 @pytest.mark.asyncio
 async def test_jobs_scan_and_send_committed_rows(session: AsyncSession, seed: dict, monkeypatch) -> None:
-    from app.scheduler.jobs import job_owner_loop_scan, job_owner_loop_send
+    from app.scheduler.jobs import job_owner_loop_scan, job_owner_loop_send, job_owner_loop_summary
     monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: True)
+    monkeypatch.setattr(email_svc, "send_owner_summary_email", lambda **kw: True)
     tid = await _tenant(session, seed)
     await risk_svc.create_risk(session, tid, _risk(likelihood=1, impact=1, target_date=date.today() + timedelta(days=2)), ACTOR)
     await session.commit()
     await job_owner_loop_scan()
+    # Not urgent (batch 4): the 2-minute job leaves it for the 8 AM summary.
     await job_owner_loop_send()
+    session.expire_all()
+    assert [q.status for q in await _requests(session, tid, "risk_action_due")] == ["queued"]
+    monkeypatch.setattr(svc, "summary_due", lambda local: True)
+    await job_owner_loop_summary()
     session.expire_all()
     reqs = await _requests(session, tid, "risk_action_due")
     assert [(q.status, q.token_hash is not None) for q in reqs] == [("open", True)]
-    await job_owner_loop_send()
+    await job_owner_loop_summary()
     assert (await session.execute(
         select(AuditLog.action).where(AuditLog.tenant_id == tid).where(AuditLog.action == "OWNER_EMAIL_SENT")
     )).scalars().all() == ["OWNER_EMAIL_SENT"]

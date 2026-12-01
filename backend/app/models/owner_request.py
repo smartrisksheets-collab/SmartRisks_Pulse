@@ -1,7 +1,7 @@
 # app/models/owner_request.py
 
 import uuid
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
 from sqlalchemy.sql import func
 from app.db.base import Base
@@ -25,6 +25,8 @@ class OwnerRequest(Base):
     owner_email   = Column(Text)
     status        = Column(Text, nullable=False, server_default="queued")
     token_hash    = Column(Text, unique=True)
+    prev_token_hash = Column(Text, unique=True)   # first link, still valid after a reminder (081)
+    urgent        = Column(Boolean, nullable=False, server_default="false")  # sent at once, 1-day clock (081)
     expires_at    = Column(DateTime(timezone=True))
     send_attempts = Column(Integer, nullable=False, server_default="0")
     sent_at       = Column(DateTime(timezone=True))

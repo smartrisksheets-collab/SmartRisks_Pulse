@@ -99,6 +99,33 @@ class OwnerResponseItem(BaseModel):
     review_note: str | None
 
 
+class OwnerAwaitingItem(BaseModel):
+    id: str
+    record_type: str
+    record_id: str
+    title: str
+    trigger_label: str
+    owner_name: str
+    status: str                   # awaiting, unreachable, no_owner
+    status_label: str
+    raised_at: str | None
+    sent_at: str | None
+    reminded_at: str | None
+    awaiting_at: str | None
+
+
+class CloseRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Add a note saying how it was followed up.")
+        return v
+
+
 class ReviewDecision(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
     new_owner: str | None = Field(default=None, max_length=200)

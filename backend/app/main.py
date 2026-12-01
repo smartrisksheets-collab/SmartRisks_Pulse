@@ -72,6 +72,7 @@ from app.scheduler.jobs import (
     job_help_gaps_report,
     job_owner_loop_scan,
     job_owner_loop_send,
+    job_owner_loop_summary,
 )
 
 
@@ -100,6 +101,8 @@ async def lifespan(_app: FastAPI):
     # Owner response loop: date triggers at 06:30 UTC, send queue every 2 minutes
     scheduler.add_job(single_run("owner_loop_scan", job_owner_loop_scan), "cron", hour=6, minute=30, id="owner_loop_scan")
     scheduler.add_job(single_run("owner_loop_send", job_owner_loop_send), "cron", minute="*/2", id="owner_loop_send")
+    # Hourly; each workspace is handled in its own 8 AM hour on working days.
+    scheduler.add_job(single_run("owner_loop_summary", job_owner_loop_summary), "cron", minute=5, id="owner_loop_summary")
     scheduler.add_job(single_run("trial_cleanup", job_trial_cleanup),        "cron", hour=5, minute=0,      id="trial_cleanup")
     # Ask Pulse unanswered questions, 07:30 UTC on Mondays
     scheduler.add_job(single_run("help_gaps_report", job_help_gaps_report), "cron", day_of_week="mon", hour=7, minute=30, id="help_gaps_report")

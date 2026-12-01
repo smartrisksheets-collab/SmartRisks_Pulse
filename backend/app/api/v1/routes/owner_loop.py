@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_active_tenant, get_db, require_permission
 from app.core.rate_limit import limiter
-from app.schemas.owner_loop import OwnerLoopSettingsPatch, ReviewDecision
+from app.schemas.owner_loop import CloseRequest, OwnerLoopSettingsPatch, ReviewDecision
 from app.services import owner_loop as svc
 from app.services import owner_respond as respond_svc
 
@@ -82,3 +82,30 @@ async def reject_owner_response(
     await respond_svc.reject(db, tenant_id, request_id, payload,
                              dict(claims.get("permissions") or {}), str(claims.get("email", "")))
     return {"data": {"review_status": "rejected"}, "error": None, "meta": {}}
+
+
+@router.get("/awaiting", response_model=dict)
+@limiter.limit("60/minute")
+async def list_awaiting_owner(
+    request: Request,
+    claims: dict = Depends(get_active_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    items = await respond_svc.list_awaiting(db, tenant_id, dict(claims.get("permissions") or {}))
+    return {"data": [i.model_dump() for i in items], "error": None, "meta": {"total": len(items)}}
+
+
+@router.post("/requests/{request_id}/close", response_model=dict)
+@limiter.limit("30/minute")
+async def close_owner_request(
+    request: Request,
+    request_id: UUID,
+    payload: CloseRequest,
+    claims: dict = Depends(get_active_tenant),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    tenant_id = UUID(claims["active_tenant_id"])
+    await respond_svc.close_request(db, tenant_id, request_id, payload,
+                                    dict(claims.get("permissions") or {}), str(claims.get("email", "")))
+    return {"data": {"status": "cancelled"}, "error": None, "meta": {}}

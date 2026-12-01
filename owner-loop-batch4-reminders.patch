@@ -1,0 +1,1914 @@
+diff --git a/backend/alembic/versions/081_owner_reminders.py b/backend/alembic/versions/081_owner_reminders.py
+new file mode 100644
+index 0000000..356e50e
+--- /dev/null
++++ b/backend/alembic/versions/081_owner_reminders.py
+@@ -0,0 +1,21 @@
++"""owner reminders and the daily summary
++
++Revision ID: 081
++Revises: 080
++Create Date: 2026-12-01
++"""
++
++from app.db.migration_sql import run_sql_file
++
++revision = '081'
++down_revision = '080'
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    run_sql_file('081_owner_reminders.sql')
++
++
++def downgrade() -> None:
++    run_sql_file('081_owner_reminders_down.sql')
+diff --git a/backend/alembic/versions/sql/081_owner_reminders.sql b/backend/alembic/versions/sql/081_owner_reminders.sql
+new file mode 100644
+index 0000000..45c2600
+--- /dev/null
++++ b/backend/alembic/versions/sql/081_owner_reminders.sql
+@@ -0,0 +1,18 @@
++-- 081: owner reminders and the daily summary.
++-- urgent: High and Critical incidents, emailed at once and reminded after 1 working
++-- day instead of 3. prev_token_hash: the first link keeps working after the
++-- reminder sends a fresh one. Expand only. Safe to rerun.
++BEGIN;
++
++ALTER TABLE owner_requests ADD COLUMN IF NOT EXISTS urgent          BOOLEAN NOT NULL DEFAULT false;
++ALTER TABLE owner_requests ADD COLUMN IF NOT EXISTS prev_token_hash TEXT;
++
++CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_requests_prev_token ON owner_requests (prev_token_hash);
++CREATE INDEX IF NOT EXISTS ix_owner_requests_open ON owner_requests (tenant_id) WHERE status = 'open';
++CREATE INDEX IF NOT EXISTS ix_owner_requests_urgent_queued ON owner_requests (created_at) WHERE status = 'queued' AND urgent;
++
++-- Requests raised before this change: high severity incident requests are the urgent ones.
++UPDATE owner_requests SET urgent = true
++ WHERE record_type = 'incident' AND trigger = 'incident_high_severity' AND urgent = false;
++
++COMMIT;
+diff --git a/backend/alembic/versions/sql/081_owner_reminders_down.sql b/backend/alembic/versions/sql/081_owner_reminders_down.sql
+new file mode 100644
+index 0000000..7e1957e
+--- /dev/null
++++ b/backend/alembic/versions/sql/081_owner_reminders_down.sql
+@@ -0,0 +1,10 @@
++-- 081 down: remove the reminder columns. A reminder's second link stops working. Safe to rerun.
++BEGIN;
++
++DROP INDEX IF EXISTS ix_owner_requests_urgent_queued;
++DROP INDEX IF EXISTS ix_owner_requests_open;
++DROP INDEX IF EXISTS uq_owner_requests_prev_token;
++ALTER TABLE owner_requests DROP COLUMN IF EXISTS prev_token_hash;
++ALTER TABLE owner_requests DROP COLUMN IF EXISTS urgent;
++
++COMMIT;
+diff --git a/backend/app/api/v1/routes/owner_loop.py b/backend/app/api/v1/routes/owner_loop.py
+index c7f9436..65e8888 100644
+--- a/backend/app/api/v1/routes/owner_loop.py
++++ b/backend/app/api/v1/routes/owner_loop.py
+@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.core.dependencies import get_active_tenant, get_db, require_permission
+ from app.core.rate_limit import limiter
+-from app.schemas.owner_loop import OwnerLoopSettingsPatch, ReviewDecision
++from app.schemas.owner_loop import CloseRequest, OwnerLoopSettingsPatch, ReviewDecision
+ from app.services import owner_loop as svc
+ from app.services import owner_respond as respond_svc
+ 
+@@ -82,3 +82,30 @@ async def reject_owner_response(
+     await respond_svc.reject(db, tenant_id, request_id, payload,
+                              dict(claims.get("permissions") or {}), str(claims.get("email", "")))
+     return {"data": {"review_status": "rejected"}, "error": None, "meta": {}}
++
++
++@router.get("/awaiting", response_model=dict)
++@limiter.limit("60/minute")
++async def list_awaiting_owner(
++    request: Request,
++    claims: dict = Depends(get_active_tenant),
++    db: AsyncSession = Depends(get_db),
++) -> dict:
++    tenant_id = UUID(claims["active_tenant_id"])
++    items = await respond_svc.list_awaiting(db, tenant_id, dict(claims.get("permissions") or {}))
++    return {"data": [i.model_dump() for i in items], "error": None, "meta": {"total": len(items)}}
++
++
++@router.post("/requests/{request_id}/close", response_model=dict)
++@limiter.limit("30/minute")
++async def close_owner_request(
++    request: Request,
++    request_id: UUID,
++    payload: CloseRequest,
++    claims: dict = Depends(get_active_tenant),
++    db: AsyncSession = Depends(get_db),
++) -> dict:
++    tenant_id = UUID(claims["active_tenant_id"])
++    await respond_svc.close_request(db, tenant_id, request_id, payload,
++                                    dict(claims.get("permissions") or {}), str(claims.get("email", "")))
++    return {"data": {"status": "cancelled"}, "error": None, "meta": {}}
+diff --git a/backend/app/main.py b/backend/app/main.py
+index e28d76b..704974b 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -72,6 +72,7 @@ from app.scheduler.jobs import (
+     job_help_gaps_report,
+     job_owner_loop_scan,
+     job_owner_loop_send,
++    job_owner_loop_summary,
+ )
+ 
+ 
+@@ -100,6 +101,8 @@ async def lifespan(_app: FastAPI):
+     # Owner response loop: date triggers at 06:30 UTC, send queue every 2 minutes
+     scheduler.add_job(single_run("owner_loop_scan", job_owner_loop_scan), "cron", hour=6, minute=30, id="owner_loop_scan")
+     scheduler.add_job(single_run("owner_loop_send", job_owner_loop_send), "cron", minute="*/2", id="owner_loop_send")
++    # Hourly; each workspace is handled in its own 8 AM hour on working days.
++    scheduler.add_job(single_run("owner_loop_summary", job_owner_loop_summary), "cron", minute=5, id="owner_loop_summary")
+     scheduler.add_job(single_run("trial_cleanup", job_trial_cleanup),        "cron", hour=5, minute=0,      id="trial_cleanup")
+     # Ask Pulse unanswered questions, 07:30 UTC on Mondays
+     scheduler.add_job(single_run("help_gaps_report", job_help_gaps_report), "cron", day_of_week="mon", hour=7, minute=30, id="help_gaps_report")
+diff --git a/backend/app/models/owner_request.py b/backend/app/models/owner_request.py
+index 2d62be9..55e7a97 100644
+--- a/backend/app/models/owner_request.py
++++ b/backend/app/models/owner_request.py
+@@ -1,7 +1,7 @@
+ # app/models/owner_request.py
+ 
+ import uuid
+-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint
++from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint
+ from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
+ from sqlalchemy.sql import func
+ from app.db.base import Base
+@@ -25,6 +25,8 @@ class OwnerRequest(Base):
+     owner_email   = Column(Text)
+     status        = Column(Text, nullable=False, server_default="queued")
+     token_hash    = Column(Text, unique=True)
++    prev_token_hash = Column(Text, unique=True)   # first link, still valid after a reminder (081)
++    urgent        = Column(Boolean, nullable=False, server_default="false")  # sent at once, 1-day clock (081)
+     expires_at    = Column(DateTime(timezone=True))
+     send_attempts = Column(Integer, nullable=False, server_default="0")
+     sent_at       = Column(DateTime(timezone=True))
+diff --git a/backend/app/scheduler/jobs.py b/backend/app/scheduler/jobs.py
+index adadfc9..69ec367 100644
+--- a/backend/app/scheduler/jobs.py
++++ b/backend/app/scheduler/jobs.py
+@@ -49,9 +49,31 @@ async def job_owner_loop_scan() -> None:
+             logger.exception("job_owner_loop_scan failed for tenant=%s", tid)
+ 
+ 
++async def job_owner_loop_summary() -> None:
++    """Hourly: for each workspace where it is now the 8 AM hour of a working day,
++    move silent requests to the Awaiting owner list and send each owner one summary
++    email (new non-urgent requests and reminders). One transaction per workspace."""
++    from app.services import owner_loop
++    from app.services.clock import local_now
++
++    now = datetime.now(timezone.utc)
++    for tid in await _get_all_tenant_ids():
++        try:
++            async with AsyncSessionLocal() as db:
++                async with db.begin():
++                    tenant = await db.get(Tenant, tid)
++                    if tenant is None or not owner_loop.summary_due(local_now(tenant, now)):
++                        continue
++                    counts = await owner_loop.run_daily_summary(db, tenant, now)
++                    if any(counts.values()):
++                        logger.info("owner_loop_summary | tenant=%s | %s", tid, counts)
++        except Exception:
++            logger.exception("job_owner_loop_summary failed for tenant=%s", tid)
++
++
+ async def job_owner_loop_send() -> None:
+-    """Every 2 minutes: email queued owner requests, one transaction per request,
+-    so one failure never holds back the rest."""
++    """Every 2 minutes: email urgent queued owner requests (High and Critical incidents),
++    one transaction per request, so one failure never holds back the rest."""
+     from app.models.owner_request import OwnerRequest
+     from app.services import owner_loop
+ 
+diff --git a/backend/app/schemas/home.py b/backend/app/schemas/home.py
+index 9381ed3..6e45a5f 100644
+--- a/backend/app/schemas/home.py
++++ b/backend/app/schemas/home.py
+@@ -74,6 +74,12 @@ class HomeSetup(BaseModel):
+     first_run: bool = True
+ 
+ 
++class HomeOwnerAwaiting(BaseModel):
++    # Owner follow-ups the risk team has to pick up (no answer after reminder, no owner, no email).
++    risks: int = 0
++    incidents: int = 0
++
++
+ class HomeResponse(BaseModel):
+     first_name: str | None = None
+     workspace: str = ""
+@@ -94,3 +100,4 @@ class HomeResponse(BaseModel):
+     incident_feed: list[IncidentFeedEntry] = Field(default_factory=list)
+     brief: UnifiedBriefResponse | None = None
+     setup: HomeSetup = Field(default_factory=HomeSetup)
++    owner_awaiting: HomeOwnerAwaiting = Field(default_factory=HomeOwnerAwaiting)
+diff --git a/backend/app/schemas/owner_loop.py b/backend/app/schemas/owner_loop.py
+index 55ff380..3c29bca 100644
+--- a/backend/app/schemas/owner_loop.py
++++ b/backend/app/schemas/owner_loop.py
+@@ -99,6 +99,33 @@ class OwnerResponseItem(BaseModel):
+     review_note: str | None
+ 
+ 
++class OwnerAwaitingItem(BaseModel):
++    id: str
++    record_type: str
++    record_id: str
++    title: str
++    trigger_label: str
++    owner_name: str
++    status: str                   # awaiting, unreachable, no_owner
++    status_label: str
++    raised_at: str | None
++    sent_at: str | None
++    reminded_at: str | None
++    awaiting_at: str | None
++
++
++class CloseRequest(BaseModel):
++    note: str = Field(min_length=1, max_length=1000)
++
++    @field_validator("note")
++    @classmethod
++    def _note(cls, v: str) -> str:
++        v = v.strip()
++        if not v:
++            raise ValueError("Add a note saying how it was followed up.")
++        return v
++
++
+ class ReviewDecision(BaseModel):
+     note: str | None = Field(default=None, max_length=1000)
+     new_owner: str | None = Field(default=None, max_length=200)
+diff --git a/backend/app/services/email.py b/backend/app/services/email.py
+index 14a1c23..a7aed3f 100644
+--- a/backend/app/services/email.py
++++ b/backend/app/services/email.py
+@@ -10,6 +10,7 @@ from __future__ import annotations
+ 
+ import asyncio
+ import logging
++from typing import Any
+ from datetime import date
+ from html import escape as _esc
+ from urllib.parse import quote as _url_quote
+@@ -984,6 +985,69 @@ def send_owner_request_email(
+     return True
+ 
+ 
++def send_owner_summary_email(*, to: str, workspace: str, items: list[dict[str, Any]], days: int) -> bool:
++    """One daily email per owner: each item with its reference, title, why, rating, due date
++    and its own Respond button. Reminders are marked. Same minimal content rule as
++    send_owner_request_email. True when Resend accepted it.
++    """
++    if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL or not to or not items:
++        return False
++    _init()
++    blocks: list[str] = []
++    for it in items:
++        is_risk = it.get('record_type') == 'risk'
++        noun = 'Risk' if is_risk else 'Incident'
++        tag = (
++            '<span style="display:inline-block;background:#fdedd3;color:#7a5217;font-size:11px;'
++            'font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;">Reminder</span>'
++            if it.get('reminder') else ''
++        )
++        meta = ' · '.join(_esc(v) for v in (
++            f"{'Rating' if is_risk else 'Severity'}: {it.get('rating') or 'Not set'}",
++            f"{'Target date' if is_risk else 'Resolve by'}: {it.get('due') or 'Not set'}",
++        ))
++        blocks.append(
++            '<div style="border:1px solid #dde3f0;border-radius:10px;padding:14px 16px;margin:0 0 12px;">'
++            f'<p style="font-size:13px;color:#5a6b8c;margin:0 0 4px;">{noun} {_esc(str(it.get("ref", "")))}{tag}</p>'
++            f'<p style="font-size:14px;color:#1F2854;font-weight:700;margin:0 0 6px;">{_esc(str(it.get("title", "")))}</p>'
++            f'<p style="font-size:13px;color:#334155;margin:0 0 6px;">{_esc(str(it.get("reason", "")))}</p>'
++            f'<p style="font-size:12px;color:#5a6b8c;margin:0 0 10px;">{meta}</p>'
++            f'<a href="{_esc(str(it.get("url", "")))}" style="display:inline-block;background:#01b88e;color:#ffffff;'
++            'padding:9px 20px;border-radius:9px;font-size:13px;font-weight:700;text-decoration:none;">Respond</a>'
++            '</div>'
++        )
++    n = len(items)
++    reminders = sum(1 for it in items if it.get('reminder'))
++    lead = (
++        f'{n} item{"s" if n != 1 else ""} need{"" if n != 1 else "s"} your response'
++        + (f', including {reminders} reminder{"s" if reminders != 1 else ""}' if reminders else '')
++    )
++    body = (
++        '<tr><td style="padding:28px 36px;">'
++        f'<p style="font-size:15px;color:#1F2854;margin:0 0 6px;font-weight:700;">{_esc(lead)}</p>'
++        '<p style="font-size:14px;color:#334155;margin:0 0 16px;">Each answer takes about a minute.</p>'
++        + ''.join(blocks) +
++        f'<p style="font-size:12px;color:#94a3b8;margin:6px 0 0;">Each link works for {days} days and only for its own item.'
++        ' If an earlier email had a link for the same item, that link still works. The full record is behind the link.</p>'
++        '</td></tr>'
++    )
++    first = str(items[0].get('ref', ''))
++    subject = f"[{workspace}] Action needed: {first}" if n == 1 else f"[{workspace}] Action needed: {n} items"
++    if reminders == n:
++        subject = f"[{workspace}] Reminder: " + (first if n == 1 else f"{n} items need your response")
++    try:
++        resend.Emails.send({
++            "from": settings.RESEND_FROM_EMAIL,
++            "to": [to],
++            "subject": subject,
++            "html": _ext_wrap(_esc(workspace), body),
++        })
++    except Exception:
++        logger.warning("send_owner_summary_email failed | items=%d", n)
++        return False
++    return True
++
++
+ async def send_brief_email(
+     to: str,
+     bcc: list[str],
+diff --git a/backend/app/services/help_registry.py b/backend/app/services/help_registry.py
+index 8cd04af..a0f0526 100644
+--- a/backend/app/services/help_registry.py
++++ b/backend/app/services/help_registry.py
+@@ -557,7 +557,9 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
+             how=(
+                 "Choose which events email the owner: a risk escalated or over appetite, an action due in 7 days "
+                 "or overdue, an incident assigned, rated high, overdue or closed incomplete. Owner emails are set "
+-                "in Taxonomy under Dept/Risk Owner. An owner without an email is flagged to the risk team instead."
++                "in Taxonomy under Dept/Risk Owner. An owner without an email is flagged to the risk team instead. "
++                "High and Critical incidents are emailed at once. Everything else, and reminders, goes in one summary "
++                "email per owner at 8 AM workspace time on working days (Monday to Friday)."
+             ),
+             where="Settings › Owner Follow-up",
+             route="/settings?tab=owner", requires=MANAGE_SETTINGS,
+@@ -572,11 +574,15 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
+                 "away and listed for information. A proposed action, 'already done', 'resolved' or 'not mine' "
+                 "changes nothing until someone here approves it. Approving 'not mine' asks you to choose the new "
+                 "owner, who then gets their own email. Rejecting keeps the record as it was. You see risk answers "
+-                "if you can manage risks, and incident answers if you can manage incidents."
++                "if you can manage risks, and incident answers if you can manage incidents. With no answer after "
++                "3 working days the owner gets one reminder (1 day for High and Critical incidents); with no answer "
++                "after the same again, the item moves to the Awaiting owner tab, together with items that have no "
++                "owner or no owner email. Close an item there with a note once you have followed it up."
+             ),
+             where="Sidebar › Owner Follow-up",
+             route="/owner-follow-up",
+-            keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up"],
++            keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up",
++                      "awaiting owner", "reminder", "no answer"],
+             related=["owner-follow-up"],
+         ),
+         HelpEntry(
+diff --git a/backend/app/services/home.py b/backend/app/services/home.py
+index 40c9214..dcd1eb9 100644
+--- a/backend/app/services/home.py
++++ b/backend/app/services/home.py
+@@ -25,6 +25,7 @@ from app.schemas.home import (
+     HomeAction,
+     HomeFocus,
+     HomeIncidentRow,
++    HomeOwnerAwaiting,
+     HomeResponse,
+     HomeRiskRow,
+     HomeSetup,
+@@ -32,6 +33,7 @@ from app.schemas.home import (
+     HomeTile,
+     HomeTiles,
+ )
++from app.services import owner_loop
+ from app.services.account_name import first_name_of
+ from app.services.clock import day_part, local_now, zone_name
+ from app.services.dashboard import get_dashboard
+@@ -363,6 +365,7 @@ async def get_home(
+         team=members > 1,
+     )
+ 
++    awaiting = await owner_loop.team_counts(db, tenant_id)
+     return HomeResponse(
+         first_name=first_name,
+         workspace=workspace,
+@@ -382,4 +385,8 @@ async def get_home(
+         incident_feed=data.incident_feed[:_FEED_LIMIT] if has_incident else [],
+         brief=data.unified_brief,
+         setup=setup,
++        owner_awaiting=HomeOwnerAwaiting(
++            risks=awaiting["risks"] if has_risk else 0,
++            incidents=awaiting["incidents"] if has_incident else 0,
++        ),
+     )
+diff --git a/backend/app/services/owner_loop.py b/backend/app/services/owner_loop.py
+index 007cd82..7e3f717 100644
+--- a/backend/app/services/owner_loop.py
++++ b/backend/app/services/owner_loop.py
+@@ -4,8 +4,13 @@
+ A trigger that fires adds one owner_requests row per record, trigger and event
+ (event_key). The unique key stops a second email for the same event, and a
+ 7-day cool-down stops a rating that moves back and forth from emailing again.
+-Rows start 'queued'; send_queued (scheduler) emails them after the save has
+-committed, so a rolled-back save never sends anything.
++Rows start 'queued' and are emailed only after the save has committed, so a
++rolled-back save never sends anything. Urgent rows (High and Critical incidents)
++go within 2 minutes. The rest, and all reminders, go in one summary email per
++owner at 8 AM workspace time on working days (decision 2026-12-01).
++
++Clock: no answer after 3 working days (1 for urgent) sends one reminder; no
++answer after the same again moves the request to 'awaiting' for the risk team.
+ """
+ 
+ import asyncio
+@@ -15,8 +20,9 @@ import secrets
+ from datetime import date, datetime, timedelta, timezone
+ from typing import Any
+ from uuid import UUID
++from zoneinfo import ZoneInfo
+ 
+-from sqlalchemy import select
++from sqlalchemy import func, select
+ from sqlalchemy.dialects.postgresql import insert as pg_insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+@@ -34,8 +40,10 @@ from app.services.incident_severity import get_severity_ranks, get_sla_map, high
+ from app.services.incident_status import (
+     OPEN_STATUSES, normalise_status, resolve_by, target_hours_for, effective_sla,
+ )
++from app.services.clock import zone_name
+ from app.services.lookup import owner_email_for
+ from app.services.risk_status import OPEN_MITIGATION, ai_status, appetite_status, threshold_for
++from app.services.working_days import is_working_day, working_days_between
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -44,6 +52,11 @@ COOLDOWN_DAYS = 7
+ DUE_SOON_DAYS = 7
+ MAX_SEND_ATTEMPTS = 5
+ SYSTEM_ACTOR = "system"
++REMINDER_DAYS = 3
++URGENT_REMINDER_DAYS = 1
++SUMMARY_HOUR = 8
++# Requests the risk team has to pick up: no answer after the reminder, no owner, no email.
++TEAM_STATUSES = ('awaiting', 'unreachable', 'no_owner')
+ 
+ # key: (record_type, label, description, default on)
+ TRIGGERS: dict[str, tuple[str, str, str, bool]] = {
+@@ -178,6 +191,7 @@ async def raise_request(
+     today: date,
+     enabled: dict[str, bool] | None = None,
+     ignore_cooldown: bool = False,
++    urgent: bool = False,
+ ) -> OwnerRequest | None:
+     """Record one owner request for a trigger event. None when off, a duplicate, or cooling down."""
+     flags = enabled if enabled is not None else await enabled_triggers(db, tenant_id)
+@@ -217,7 +231,7 @@ async def raise_request(
+         .values(
+             tenant_id=tenant_id, record_type=record_type, record_id=record_id,
+             trigger=trigger, event_key=event_key, owner_name=name, owner_email=email,
+-            status=status, created_by=actor,
++            status=status, created_by=actor, urgent=urgent,
+         )
+         .on_conflict_do_nothing(constraint="uq_owner_requests_event")
+         .returning(OwnerRequest.id)
+@@ -373,9 +387,10 @@ async def on_incident_saved(
+     now = incident_snapshot(inc)
+     flags = await enabled_triggers(db, tenant_id)
+     owner = now["assigned_to"] or None
++    high = set(high_severity_labels(await get_severity_ranks(db, tenant_id)))
+     common: dict[str, Any] = dict(
+         record_type='incident', record_id=str(inc.id), owner=owner, record_email=None,
+-        actor=actor, today=today, enabled=flags,
++        actor=actor, today=today, enabled=flags, urgent=now["severity"] in high,
+     )
+ 
+     if before is not None and before["assigned_to"] != now["assigned_to"]:
+@@ -383,7 +398,6 @@ async def on_incident_saved(
+     if owner and (before is None or before["assigned_to"] != owner):
+         await raise_request(db, tenant_id, trigger='incident_assigned', event_key=owner, **common)
+ 
+-    high = set(high_severity_labels(await get_severity_ranks(db, tenant_id)))
+     if now["severity"] in high and (before is None or before["severity"] not in high):
+         await raise_request(
+             db, tenant_id, trigger='incident_high_severity', event_key=today.isoformat(), **common,
+@@ -426,6 +440,7 @@ async def scan_dates(db: AsyncSession, tenant_id: UUID, today: date) -> int:
+ 
+     if flags.get('incident_overdue'):
+         sla = effective_sla(await get_sla_map(db, tenant_id))
++        high = set(high_severity_labels(await get_severity_ranks(db, tenant_id)))
+         incidents = (await db.execute(
+             select(Incident)
+             .where(Incident.tenant_id == tenant_id)
+@@ -441,7 +456,7 @@ async def scan_dates(db: AsyncSession, tenant_id: UUID, today: date) -> int:
+             req = await raise_request(
+                 db, tenant_id, record_type='incident', record_id=str(inc.id), trigger='incident_overdue',
+                 event_key='', owner=str(inc.assigned_to or ''), record_email=None,
+-                actor=SYSTEM_ACTOR, today=today, enabled=flags,
++                actor=SYSTEM_ACTOR, today=today, enabled=flags, urgent=str(inc.severity or '') in high,
+             )
+             raised += 1 if req is not None else 0
+ 
+@@ -504,27 +519,59 @@ async def record_summary(db: AsyncSession, req: OwnerRequest, today: date) -> di
+     }
+ 
+ 
+-async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
+-    """Send one queued request. Returns the new status. The caller commits."""
+-    from app.services.email import send_owner_request_email
+-    tenant = await db.get(Tenant, req.tenant_id)
++def _audit(req: OwnerRequest, action: str, summary: str) -> AuditLog:
++    return AuditLog(
++        tenant_id=req.tenant_id, user_email=SYSTEM_ACTOR, action=action,
++        module='Risk' if str(req.record_type) == 'risk' else 'Incident', record_id=str(req.record_id),
++        summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: {summary}'[:200],
++    )
++
++
++async def _prepare(db: AsyncSession, req: OwnerRequest, tenant: Tenant | None, today: date) -> dict[str, str] | None:
++    """The email summary for a request, or None after closing a request that must not be emailed:
++    plan ended, record deleted, or the record's owner changed since it was raised."""
+     if not can_email(tenant, today):
+         req.status = 'blocked_plan'  # type: ignore[assignment]
+-        return 'blocked_plan'
++        return None
+     ctx = await record_summary(db, req, today)
+     if ctx is None:
+         req.status = 'cancelled'  # type: ignore[assignment]
+-        return 'cancelled'
++        return None
+     current_owner = ctx.pop("owner")
+     if current_owner != str(req.owner_name or ''):
+-        # Reassigned after this was queued: the new owner gets their own request.
++        # Reassigned after this was raised: the new owner gets their own request.
+         req.status = 'cancelled'  # type: ignore[assignment]
+-        db.add(AuditLog(
+-            tenant_id=req.tenant_id, user_email=SYSTEM_ACTOR, action='OWNER_REQUEST',
+-            module='Risk' if str(req.record_type) == 'risk' else 'Incident', record_id=str(req.record_id),
+-            summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: owner changed before sending, cancelled'[:200],
+-        ))
+-        return 'cancelled'
++        db.add(_audit(req, 'OWNER_REQUEST', 'owner changed before sending, cancelled'))
++        return None
++    return ctx
++
++
++def _count_failure(req: OwnerRequest) -> None:
++    req.send_attempts = int(req.send_attempts or 0) + 1  # type: ignore[assignment]
++    if int(req.send_attempts) >= MAX_SEND_ATTEMPTS:  # type: ignore[arg-type]
++        req.status = 'unreachable'  # type: ignore[assignment]
++
++
++def _mark_sent(req: OwnerRequest, raw: str, reminder: bool, now: datetime) -> None:
++    if reminder:
++        # The first link keeps working; either link works once (both live on this one row).
++        req.prev_token_hash = req.token_hash  # type: ignore[assignment]
++        req.reminded_at = now  # type: ignore[assignment]
++    else:
++        req.sent_at = now  # type: ignore[assignment]
++        req.status = 'open'  # type: ignore[assignment]
++    req.token_hash = hash_token(raw)  # type: ignore[assignment]
++    req.expires_at = now + timedelta(days=LINK_DAYS)  # type: ignore[assignment]
++    req.send_attempts = 0  # type: ignore[assignment]
++
++
++async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
++    """Send one urgent queued request at once. Returns the new status. The caller commits."""
++    from app.services.email import send_owner_request_email
++    tenant = await db.get(Tenant, req.tenant_id)
++    ctx = await _prepare(db, req, tenant, today)
++    if ctx is None:
++        return str(req.status)
+     raw = secrets.token_urlsafe(32)
+     sent = await asyncio.to_thread(
+         send_owner_request_email,
+@@ -535,22 +582,11 @@ async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
+         days=LINK_DAYS,
+         **ctx,
+     )
+-    req.send_attempts = int(req.send_attempts or 0) + 1  # type: ignore[assignment]
+     if not sent:
+-        if int(req.send_attempts) >= MAX_SEND_ATTEMPTS:  # type: ignore[arg-type]
+-            req.status = 'unreachable'  # type: ignore[assignment]
+-            return 'unreachable'
+-        return 'queued'
+-    now = datetime.now(timezone.utc)
+-    req.token_hash = hash_token(raw)  # type: ignore[assignment]
+-    req.expires_at = now + timedelta(days=LINK_DAYS)  # type: ignore[assignment]
+-    req.sent_at = now  # type: ignore[assignment]
+-    req.status = 'open'  # type: ignore[assignment]
+-    db.add(AuditLog(
+-        tenant_id=req.tenant_id, user_email=SYSTEM_ACTOR, action='OWNER_EMAIL_SENT',
+-        module='Risk' if str(req.record_type) == 'risk' else 'Incident', record_id=str(req.record_id),
+-        summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: email sent to {req.owner_name}'[:200],
+-    ))
++        _count_failure(req)
++        return str(req.status)
++    _mark_sent(req, raw, False, datetime.now(timezone.utc))
++    db.add(_audit(req, 'OWNER_EMAIL_SENT', f'email sent to {req.owner_name}'))
+     return 'open'
+ 
+ 
+@@ -561,16 +597,112 @@ async def record_send_error(db: AsyncSession, request_id: UUID) -> None:
+     )).scalar_one_or_none()
+     if req is None or str(req.status) != 'queued':
+         return
+-    req.send_attempts = int(req.send_attempts or 0) + 1  # type: ignore[assignment]
+-    if int(req.send_attempts) >= MAX_SEND_ATTEMPTS:  # type: ignore[arg-type]
+-        req.status = 'unreachable'  # type: ignore[assignment]
++    _count_failure(req)
+ 
+ 
+ async def queued_ids(db: AsyncSession, limit: int = 50) -> list[UUID]:
++    """Urgent queued requests, oldest first. The rest wait for the daily summary."""
+     rows = (await db.execute(
+         select(OwnerRequest.id)
+         .where(OwnerRequest.status == 'queued')
++        .where(OwnerRequest.urgent.is_(True))
+         .order_by(OwnerRequest.created_at)
+         .limit(limit)
+     )).scalars().all()
+     return [UUID(str(r)) for r in rows]
++
++
++# ── Daily summary, reminders and the awaiting list ────────────────────────────
++
++def summary_due(local: datetime) -> bool:
++    """The summary goes in the 8 AM hour of a working day, workspace time."""
++    return local.hour == SUMMARY_HOUR and is_working_day(local.date())
++
++
++def _local_date(ts: object, zone: ZoneInfo) -> date | None:
++    return ts.astimezone(zone).date() if isinstance(ts, datetime) else None
++
++
++async def run_daily_summary(db: AsyncSession, tenant: Tenant, now: datetime) -> dict[str, int]:
++    """For one workspace: move silent requests to 'awaiting', then send one email per owner
++    holding their new non-urgent requests and their reminders. The caller commits.
++
++    Safe to run twice in the same hour: sent rows are no longer queued, reminded rows
++    carry reminded_at, and awaiting rows are no longer open.
++    """
++    from app.services.email import send_owner_summary_email
++
++    zone = ZoneInfo(zone_name(tenant))
++    today = now.astimezone(zone).date()
++    tid: UUID = tenant.id  # type: ignore[assignment]
++    counts = {"emails": 0, "new": 0, "reminders": 0, "awaiting": 0, "failed": 0}
++
++    open_rows = (await db.execute(
++        select(OwnerRequest)
++        .where(OwnerRequest.tenant_id == tid)
++        .where(OwnerRequest.status == 'open')
++        .order_by(OwnerRequest.sent_at)
++        .with_for_update(skip_locked=True)
++    )).scalars().all()
++    reminders: list[OwnerRequest] = []
++    for r in open_rows:
++        clock = URGENT_REMINDER_DAYS if bool(r.urgent) else REMINDER_DAYS
++        reminded = _local_date(r.reminded_at, zone)
++        sent = _local_date(r.sent_at, zone)
++        if reminded is not None:
++            if working_days_between(reminded, today) >= clock:
++                r.status = 'awaiting'  # type: ignore[assignment]
++                r.awaiting_at = now  # type: ignore[assignment]
++                db.add(_audit(r, 'OWNER_AWAITING', f'no answer from {r.owner_name} after the reminder, moved to Awaiting owner'))
++                counts["awaiting"] += 1
++        elif sent is not None and working_days_between(sent, today) >= clock:
++            reminders.append(r)
++
++    queued = (await db.execute(
++        select(OwnerRequest)
++        .where(OwnerRequest.tenant_id == tid)
++        .where(OwnerRequest.status == 'queued')
++        .where(OwnerRequest.urgent.is_(False))
++        .order_by(OwnerRequest.created_at)
++        .with_for_update(skip_locked=True)
++    )).scalars().all()
++
++    groups: dict[str, list[tuple[OwnerRequest, dict[str, str], bool]]] = {}
++    for req, is_reminder in [(q, False) for q in queued] + [(r, True) for r in reminders]:
++        ctx = await _prepare(db, req, tenant, today)
++        if ctx is None:
++            continue
++        groups.setdefault(str(req.owner_email or ''), []).append((req, ctx, is_reminder))
++
++    workspace = str(tenant.name or '')
++    for to, items in groups.items():
++        raws = [secrets.token_urlsafe(32) for _ in items]
++        payload = [
++            {**ctx, "record_type": str(req.record_type), "url": respond_url(raw), "reminder": rem}
++            for (req, ctx, rem), raw in zip(items, raws)
++        ]
++        ok = await asyncio.to_thread(send_owner_summary_email, to=to, workspace=workspace, items=payload, days=LINK_DAYS)
++        for (req, _ctx, rem), raw in zip(items, raws):
++            if not ok:
++                _count_failure(req)
++                counts["failed"] += 1
++                continue
++            _mark_sent(req, raw, rem, now)
++            db.add(_audit(req, 'OWNER_REMINDER_SENT' if rem else 'OWNER_EMAIL_SENT',
++                          f'{"reminder" if rem else "email"} sent to {req.owner_name} in the daily summary'))
++            counts["reminders" if rem else "new"] += 1
++        counts["emails"] += 1 if ok else 0
++    await db.flush()
++    return counts
++
++
++async def team_counts(db: AsyncSession, tenant_id: UUID) -> dict[str, int]:
++    """Requests the risk team has to pick up, by record type (Home count)."""
++    rows = (await db.execute(
++        select(OwnerRequest.record_type, func.count(OwnerRequest.id))
++        .where(OwnerRequest.tenant_id == tenant_id)
++        .where(OwnerRequest.status.in_(TEAM_STATUSES))
++        .group_by(OwnerRequest.record_type)
++    )).all()
++    got = {str(t): int(n) for t, n in rows}
++    return {"risks": got.get('risk', 0), "incidents": got.get('incident', 0)}
+diff --git a/backend/app/services/owner_respond.py b/backend/app/services/owner_respond.py
+index 922a9a5..c5e6ce3 100644
+--- a/backend/app/services/owner_respond.py
++++ b/backend/app/services/owner_respond.py
+@@ -15,7 +15,7 @@ from typing import Any
+ from urllib.parse import urlparse
+ from uuid import UUID
+ 
+-from sqlalchemy import select
++from sqlalchemy import or_, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.core.exceptions import PermissionDeniedError, ResourceNotFoundError, ValidationError
+@@ -26,8 +26,8 @@ from app.models.risk import Risk
+ from app.models.tenant import Tenant
+ from app.schemas.incident import IncidentUpdate
+ from app.schemas.owner_loop import (
+-    OwnerResponseItem, RespondAnswer, RespondField, RespondResult, RespondSubmit, RespondView,
+-    ReviewDecision,
++    CloseRequest, OwnerAwaitingItem, OwnerResponseItem, RespondAnswer, RespondField, RespondResult,
++    RespondSubmit, RespondView, ReviewDecision,
+ )
+ from app.schemas.risk import RiskUpdate, display_title
+ from app.services import incident as inc_svc
+@@ -35,7 +35,7 @@ from app.services import risk as risk_svc
+ from app.services.clock import local_now
+ from app.services.lookup import clean_owner_email, get_lookups
+ from app.services.owner_loop import (
+-    TRIGGERS, can_email, has_live_request, hash_token, raise_request, record_summary,
++    TEAM_STATUSES, TRIGGERS, can_email, has_live_request, hash_token, raise_request, record_summary,
+ )
+ from app.services.incident_status import STAGES, normalise_status
+ 
+@@ -179,7 +179,9 @@ async def _by_token(db: AsyncSession, raw: str, lock: bool = False) -> OwnerRequ
+     """The live request for a raw token, or LinkUnavailable. Never leaks which part failed beyond the state."""
+     if not 20 <= len(raw) <= 100:
+         raise LinkUnavailable('invalid')
+-    q = select(OwnerRequest).where(OwnerRequest.token_hash == hash_token(raw))
++    h = hash_token(raw)
++    # The reminder's link, or the first email's link (still valid after a reminder).
++    q = select(OwnerRequest).where(or_(OwnerRequest.token_hash == h, OwnerRequest.prev_token_hash == h))
+     if lock:
+         q = q.with_for_update()
+     req = (await db.execute(q)).scalar_one_or_none()
+@@ -315,6 +317,24 @@ def _iso(v: object) -> str | None:
+     return v.isoformat() if isinstance(v, datetime) else None
+ 
+ 
++async def _titles(db: AsyncSession, tenant_id: UUID, rows: list[OwnerRequest]) -> dict[tuple[str, str], str]:
++    titles: dict[tuple[str, str], str] = {}
++    risk_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'risk']
++    inc_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'incident']
++    if risk_ids:
++        for rk in (await db.execute(
++            select(Risk.id, Risk.title, Risk.description).where(Risk.tenant_id == tenant_id).where(Risk.id.in_(risk_ids))
++        )).all():
++            titles[('risk', str(rk.id))] = display_title(rk.title, rk.description, str(rk.id))
++    if inc_ids:
++        for ik in (await db.execute(
++            select(Incident.id, Incident.title, Incident.description)
++            .where(Incident.tenant_id == tenant_id).where(Incident.id.in_(inc_ids))
++        )).all():
++            titles[('incident', str(ik.id))] = display_title(ik.title, ik.description, str(ik.id))
++    return titles
++
++
+ async def list_responses(
+     db: AsyncSession, tenant_id: UUID, permissions: dict[str, Any], pending_only: bool,
+ ) -> list[OwnerResponseItem]:
+@@ -332,21 +352,7 @@ async def list_responses(
+     if pending_only:
+         q = q.where(OwnerRequest.review_status == 'pending')
+     rows = list((await db.execute(q)).scalars().all())
+-
+-    titles: dict[tuple[str, str], str] = {}
+-    risk_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'risk']
+-    inc_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'incident']
+-    if risk_ids:
+-        for rk in (await db.execute(
+-            select(Risk.id, Risk.title, Risk.description).where(Risk.tenant_id == tenant_id).where(Risk.id.in_(risk_ids))
+-        )).all():
+-            titles[('risk', str(rk.id))] = display_title(rk.title, rk.description, str(rk.id))
+-    if inc_ids:
+-        for ik in (await db.execute(
+-            select(Incident.id, Incident.title, Incident.description)
+-            .where(Incident.tenant_id == tenant_id).where(Incident.id.in_(inc_ids))
+-        )).all():
+-            titles[('incident', str(ik.id))] = display_title(ik.title, ik.description, str(ik.id))
++    titles = await _titles(db, tenant_id, rows)
+ 
+     out: list[OwnerResponseItem] = []
+     for r in rows:
+@@ -457,3 +463,61 @@ async def reject(
+     label = ANSWERS[str(req.record_type)][str(req.answer)][0]
+     db.add(_audit(req, user_email, 'OWNER_RESPONSE_REJECTED', f"{label} rejected, record unchanged"))
+     await db.flush()
++
++
++# ── Awaiting owner (risk team list) ───────────────────────────────────────────
++
++TEAM_STATUS_LABELS: dict[str, str] = {
++    'awaiting': 'No answer after reminder',
++    'unreachable': 'Owner has no working email',
++    'no_owner': 'No owner set',
++}
++
++
++async def list_awaiting(db: AsyncSession, tenant_id: UUID, permissions: dict[str, Any]) -> list[OwnerAwaitingItem]:
++    types = [t for t in ('risk', 'incident') if _can_review(t, permissions)]
++    if not types:
++        raise PermissionDeniedError("Permission denied: manage_risks or manage_incidents required")
++    rows = list((await db.execute(
++        select(OwnerRequest)
++        .where(OwnerRequest.tenant_id == tenant_id)
++        .where(OwnerRequest.record_type.in_(types))
++        .where(OwnerRequest.status.in_(TEAM_STATUSES))
++        .order_by(OwnerRequest.created_at.desc())
++        .limit(500)
++    )).scalars().all())
++    titles = await _titles(db, tenant_id, rows)
++    out: list[OwnerAwaitingItem] = []
++    for r in rows:
++        rtype, rid, status = str(r.record_type), str(r.record_id), str(r.status)
++        out.append(OwnerAwaitingItem(
++            id=str(r.id), record_type=rtype, record_id=rid,
++            title=titles.get((rtype, rid), rid),
++            trigger_label=TRIGGERS.get(str(r.trigger), ('', str(r.trigger)))[1],
++            owner_name=str(r.owner_name or ''),
++            status=status, status_label=TEAM_STATUS_LABELS.get(status, status),
++            raised_at=_iso(r.created_at), sent_at=_iso(r.sent_at),
++            reminded_at=_iso(r.reminded_at), awaiting_at=_iso(r.awaiting_at),
++        ))
++    return out
++
++
++async def close_request(
++    db: AsyncSession, tenant_id: UUID, request_id: UUID, body: CloseRequest,
++    permissions: dict[str, Any], user_email: str,
++) -> None:
++    """The risk team followed it up another way. Any link for it stops working."""
++    req = (await db.execute(
++        select(OwnerRequest).where(OwnerRequest.tenant_id == tenant_id).where(OwnerRequest.id == request_id)
++        .with_for_update()
++    )).scalar_one_or_none()
++    if req is None or str(req.status) not in TEAM_STATUSES:
++        raise ResourceNotFoundError("Item not found on the Awaiting owner list.")
++    if not _can_review(str(req.record_type), permissions):
++        raise PermissionDeniedError("Permission denied")
++    req.status = 'cancelled'  # type: ignore[assignment]
++    req.reviewed_by = user_email  # type: ignore[assignment]
++    req.reviewed_at = datetime.now(timezone.utc)  # type: ignore[assignment]
++    req.review_note = body.note  # type: ignore[assignment]
++    db.add(_audit(req, user_email, 'OWNER_FOLLOWUP_CLOSED', f"Closed by the risk team: {body.note}"))
++    await db.flush()
+diff --git a/backend/app/services/working_days.py b/backend/app/services/working_days.py
+new file mode 100644
+index 0000000..d577fce
+--- /dev/null
++++ b/backend/app/services/working_days.py
+@@ -0,0 +1,26 @@
++# app/services/working_days.py
++"""Working days for owner reminders: Monday to Friday on the workspace's own dates.
++
++Version 1 has no public holidays (decision 2026-12-01). A per-workspace holiday
++list can be added here later without changing the callers.
++"""
++
++from datetime import date, timedelta
++
++_WEEKEND = frozenset({5, 6})  # Saturday, Sunday
++
++
++def is_working_day(d: date) -> bool:
++    return d.weekday() not in _WEEKEND
++
++
++def working_days_between(start: date, end: date) -> int:
++    """Working days after start, up to and including end. 0 when end is not after start."""
++    if end <= start:
++        return 0
++    full_weeks, extra = divmod((end - start).days, 7)
++    count = full_weeks * 5
++    for i in range(1, extra + 1):
++        if is_working_day(start + timedelta(days=full_weeks * 7 + i)):
++            count += 1
++    return count
+diff --git a/backend/tests/test_owner_loop_reminders.py b/backend/tests/test_owner_loop_reminders.py
+new file mode 100644
+index 0000000..edbe92b
+--- /dev/null
++++ b/backend/tests/test_owner_loop_reminders.py
+@@ -0,0 +1,370 @@
++"""
++backend/tests/test_owner_loop_reminders.py
++
++Owner loop batch 4: working days, urgent sends, the 8 AM daily summary, reminders
++with a second link, the move to Awaiting owner, the risk team list and close, and
++the Home count. Each test uses its own tenant in Africa/Lagos (UTC+1).
++"""
++
++import asyncio
++import os
++import uuid
++from datetime import date, datetime, timedelta, timezone
++from zoneinfo import ZoneInfo
++
++import pytest
++import pytest_asyncio
++from httpx import AsyncClient
++from sqlalchemy import select, text, update
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
++
++from app.core.exceptions import PermissionDeniedError, ResourceNotFoundError
++from app.models.audit_log import AuditLog
++from app.models.owner_request import OwnerRequest
++from app.models.tenant import Tenant
++from app.schemas.incident import IncidentCreate
++from app.schemas.lookup import LookupPatch
++from app.schemas.owner_loop import CloseRequest, RespondSubmit
++from app.schemas.risk import RiskCreate
++from app.services import email as email_svc
++from app.services import incident as inc_svc
++from app.services import lookup as lookup_svc
++from app.services import owner_loop as svc
++from app.services import owner_respond as respond_svc
++from app.services import risk as risk_svc
++from app.services.incident_severity import get_severity_ranks, high_severity_labels
++from app.services.working_days import working_days_between
++
++ACTOR = "analyst@x.com"
++ALL = {"manage_risks": True, "manage_incidents": True}
++LAGOS = ZoneInfo("Africa/Lagos")
++
++
++def _monday() -> date:
++    """The next Monday after today, so every date in a test is in the future."""
++    d = date.today() + timedelta(days=1)
++    return d + timedelta(days=(7 - d.weekday()) % 7)
++
++
++def _at(d: date, hour: int = 8, minute: int = 10) -> datetime:
++    """A Lagos wall time as a UTC datetime."""
++    return datetime(d.year, d.month, d.day, hour, minute, tzinfo=LAGOS).astimezone(timezone.utc)
++
++
++MON = _monday()
++TUE, WED, THU, FRI = (MON + timedelta(days=i) for i in range(1, 5))
++NEXT_TUE = MON + timedelta(days=8)
++
++
++@pytest_asyncio.fixture(autouse=True)
++async def _drain_error_log_writes():
++    """4xx answers write api_error_log in a fire-and-forget task. Wait for them."""
++    yield
++    pending = [t for t in asyncio.all_tasks()
++               if t is not asyncio.current_task() and t.get_coro().__name__ == "_persist"]
++    if pending:
++        await asyncio.wait(pending, timeout=5)
++
++
++@pytest_asyncio.fixture
++async def session(seed):
++    engine = create_async_engine(os.environ["DATABASE_URL"], echo=False)
++    maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
++    async with maker() as s:
++        yield s
++        await s.rollback()
++    await engine.dispose()
++
++
++@pytest.fixture
++def outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
++    """Captures summary and urgent emails instead of sending them."""
++    sent: list[dict] = []
++
++    def summary(*, to: str, workspace: str, items: list[dict], days: int) -> bool:
++        sent.append({"to": to, "items": items, "kind": "summary"})
++        return True
++
++    def single(**kw: object) -> bool:
++        sent.append({**kw, "kind": "single"})
++        return True
++
++    monkeypatch.setattr(email_svc, "send_owner_summary_email", summary)
++    monkeypatch.setattr(email_svc, "send_owner_request_email", single)
++    return sent
++
++
++async def _tenant(s: AsyncSession, seed: dict) -> Tenant:
++    tid = uuid.uuid4()
++    await s.execute(
++        text("""
++            INSERT INTO tenants (
++                id, name, industry, plan, trial_start_date, trial_ends_at, payment_active,
++                max_risks, max_users, modules, currency_symbol, created_by, timezone,
++                created_at, updated_at
++            ) VALUES (
++                :id, 'Reminder Test', 'Technology', 'TRIAL', CURRENT_DATE, CURRENT_DATE + 60, false,
++                1000, 5, ARRAY['risk','incident'], '$', :created_by, 'Africa/Lagos', now(), now()
++            )
++        """),
++        {"id": str(tid), "created_by": seed["account_id"]},
++    )
++    await lookup_svc.patch_lookups(s, tid, LookupPatch(
++        risk_owner=["Ada", "Bola", "Nomail"], risk_owner_emails={"Ada": "ada@x.com", "Bola": "bola@x.com"},
++    ))
++    tenant = await s.get(Tenant, tid)
++    assert tenant is not None
++    return tenant
++
++
++async def _risk(s: AsyncSession, tid: uuid.UUID, owner: str = "Ada", desc: str = "Late regulatory filings") -> str:
++    r = await risk_svc.create_risk(s, tid, RiskCreate(  # type: ignore[call-arg]
++        category="Compliance", description=desc, owner=owner, treatment="Mitigate",
++        likelihood=5, impact_score=5, mitigation_plan="Weekly checks",
++    ), ACTOR)
++    return str(r.id)
++
++
++async def _req(s: AsyncSession, tid: uuid.UUID, rid: str) -> OwnerRequest:
++    return (await s.execute(
++        select(OwnerRequest).where(OwnerRequest.tenant_id == tid).where(OwnerRequest.record_id == rid)
++        .execution_options(populate_existing=True)
++    )).scalars().one()
++
++
++async def _open_sent(s: AsyncSession, req: OwnerRequest, sent: datetime) -> str:
++    """Mark a request as emailed at a given time, with a known first link."""
++    raw = f"first-{uuid.uuid4().hex}"
++    req.status = "open"  # type: ignore[assignment]
++    req.token_hash = svc.hash_token(raw)  # type: ignore[assignment]
++    req.sent_at = sent  # type: ignore[assignment]
++    req.expires_at = sent + timedelta(days=14)  # type: ignore[assignment]
++    await s.flush()
++    return raw
++
++
++def _token(url: str) -> str:
++    return url.rsplit("/", 1)[-1]
++
++
++# ── Urgent versus summary ─────────────────────────────────────────────────────
++
++@pytest.mark.asyncio
++async def test_only_high_severity_incidents_are_urgent(session: AsyncSession, seed: dict) -> None:
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    high = high_severity_labels(await get_severity_ranks(session, tid))[0]
++    hi = await inc_svc.create_incident(session, tid, IncidentCreate(  # type: ignore[call-arg]
++        description="Core banking outage at head office", category="Compliance", severity=high,
++        reported_by="Tunde", reported_at=date.today(), assigned_to="Ada"), ACTOR)
++    lo = await inc_svc.create_incident(session, tid, IncidentCreate(  # type: ignore[call-arg]
++        description="Card terminal offline at the branch", category="Compliance", severity="Low",
++        reported_by="Tunde", reported_at=date.today(), assigned_to="Ada"), ACTOR)
++    rid = await _risk(session, tid)
++    rows = (await session.execute(select(OwnerRequest).where(OwnerRequest.tenant_id == tid))).scalars().all()
++    urgent = {(str(r.record_id), str(r.trigger)): bool(r.urgent) for r in rows}
++    assert urgent[(str(hi.id), "incident_assigned")] and urgent[(str(hi.id), "incident_high_severity")]
++    assert not urgent[(str(lo.id), "incident_assigned")] and not urgent[(rid, "risk_escalated")]
++    ids = set(await svc.queued_ids(session, limit=10_000))
++    mine = {uuid.UUID(str(r.id)) for r in rows}
++    assert ids & mine == {uuid.UUID(str(r.id)) for r in rows if bool(r.urgent)}
++
++
++# ── Daily summary ─────────────────────────────────────────────────────────────
++
++@pytest.mark.asyncio
++async def test_summary_combines_one_owners_items_and_runs_once(
++    session: AsyncSession, seed: dict, outbox: list[dict],
++) -> None:
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    r1 = await _risk(session, tid, desc="Late regulatory filings")
++    r2 = await _risk(session, tid, desc="Loan officers bypass credit checks")
++    r3 = await _risk(session, tid, owner="Bola", desc="Single hosting supplier")
++    counts = await svc.run_daily_summary(session, t, _at(MON))
++    assert counts["emails"] == 2 and counts["new"] == 3
++    by_to = {m["to"]: m for m in outbox}
++    assert sorted(i["ref"] for i in by_to["ada@x.com"]["items"]) == sorted([r1, r2])
++    assert [i["ref"] for i in by_to["bola@x.com"]["items"]] == [r3]
++    assert all(not i["reminder"] and "/respond/" in i["url"] for m in outbox for i in m["items"])
++    for rid in (r1, r2, r3):
++        req = await _req(session, tid, rid)
++        assert req.status == "open" and req.token_hash is not None and req.sent_at == _at(MON)
++    again = await svc.run_daily_summary(session, t, _at(MON, 8, 40))
++    assert again["emails"] == 0 and len(outbox) == 2
++    sent_audits = (await session.execute(
++        select(AuditLog).where(AuditLog.tenant_id == tid).where(AuditLog.action == "OWNER_EMAIL_SENT")
++    )).scalars().all()
++    assert len(sent_audits) == 3 and all("daily summary" in str(a.summary) for a in sent_audits)
++
++
++@pytest.mark.asyncio
++async def test_summary_failure_counts_then_gives_up(session: AsyncSession, seed: dict, monkeypatch) -> None:
++    monkeypatch.setattr(email_svc, "send_owner_summary_email", lambda **kw: False)
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    rid = await _risk(session, tid)
++    for n in range(1, svc.MAX_SEND_ATTEMPTS + 1):
++        await svc.run_daily_summary(session, t, _at(MON + timedelta(days=7 * n)))
++        req = await _req(session, tid, rid)
++        assert req.send_attempts == (n if n < svc.MAX_SEND_ATTEMPTS else svc.MAX_SEND_ATTEMPTS)
++    assert req.status == "unreachable"
++
++
++@pytest.mark.asyncio
++async def test_summary_sends_nothing_when_the_plan_ended(session: AsyncSession, seed: dict, outbox: list[dict]) -> None:
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    rid = await _risk(session, tid)
++    await session.execute(update(Tenant).where(Tenant.id == tid).values(plan="EXPIRED"))
++    await session.refresh(t)
++    await svc.run_daily_summary(session, t, _at(MON))
++    assert outbox == [] and (await _req(session, tid, rid)).status == "blocked_plan"
++
++
++# ── Reminder and Awaiting owner ───────────────────────────────────────────────
++
++@pytest.mark.asyncio
++async def test_reminder_after_three_working_days_then_awaiting(
++    session: AsyncSession, seed: dict, outbox: list[dict],
++) -> None:
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    rid = await _risk(session, tid)
++    req = await _req(session, tid, rid)
++    first = await _open_sent(session, req, _at(MON, 14, 0))
++
++    assert (await svc.run_daily_summary(session, t, _at(WED)))["reminders"] == 0
++    counts = await svc.run_daily_summary(session, t, _at(THU))
++    assert counts == {"emails": 1, "new": 0, "reminders": 1, "awaiting": 0, "failed": 0}
++    item = outbox[-1]["items"][0]
++    assert item["reminder"] is True and item["ref"] == rid
++    second = _token(item["url"])
++    req = await _req(session, tid, rid)
++    assert req.reminded_at == _at(THU) and req.prev_token_hash == svc.hash_token(first)
++    # Both links open the page.
++    assert (await respond_svc.get_view(session, first)).ref == rid
++    assert (await respond_svc.get_view(session, second)).ref == rid
++
++    # Reminded Thursday: Friday, Monday, Tuesday make 3 working days.
++    assert (await svc.run_daily_summary(session, t, _at(MON + timedelta(days=7))))["awaiting"] == 0
++    counts = await svc.run_daily_summary(session, t, _at(NEXT_TUE))
++    assert counts["awaiting"] == 1 and counts["emails"] == 0
++    req = await _req(session, tid, rid)
++    assert req.status == "awaiting" and req.awaiting_at == _at(NEXT_TUE)
++    assert len(outbox) == 1
++    # The owner can still answer late, with either link, once.
++    await respond_svc.submit(session, first, RespondSubmit(
++        answer="accept_action", responder_name="Ada", fields={"target_date": (date.today() + timedelta(days=30)).isoformat()},
++    ))
++    with pytest.raises(respond_svc.LinkUnavailable):
++        await respond_svc.get_view(session, second)
++
++
++@pytest.mark.asyncio
++async def test_urgent_incident_reminds_after_one_working_day(
++    session: AsyncSession, seed: dict, outbox: list[dict],
++) -> None:
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    high = high_severity_labels(await get_severity_ranks(session, tid))[0]
++    inc = await inc_svc.create_incident(session, tid, IncidentCreate(  # type: ignore[call-arg]
++        description="Core banking outage at head office", category="Compliance", severity=high,
++        reported_by="Tunde", reported_at=date.today(), assigned_to="Ada"), ACTOR)
++    rows = (await session.execute(
++        select(OwnerRequest).where(OwnerRequest.tenant_id == tid).where(OwnerRequest.record_id == str(inc.id))
++    )).scalars().all()
++    for r in rows:
++        await _open_sent(session, r, _at(FRI, 16, 0))
++    # Friday afternoon, then Monday is 1 working day.
++    counts = await svc.run_daily_summary(session, t, _at(MON + timedelta(days=7)))
++    assert counts["reminders"] == len(rows) and counts["emails"] == 1
++    counts = await svc.run_daily_summary(session, t, _at(TUE + timedelta(days=7)))
++    assert counts["awaiting"] == len(rows)
++
++
++@pytest.mark.asyncio
++async def test_reminder_is_not_sent_to_a_changed_owner(session: AsyncSession, seed: dict, outbox: list[dict]) -> None:
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    rid = await _risk(session, tid)
++    req = await _req(session, tid, rid)
++    await _open_sent(session, req, _at(MON, 14, 0))
++    # The owner changed without the normal save (data fix): the reminder must not go to Ada.
++    await session.execute(text("UPDATE risks SET owner = 'Bola' WHERE tenant_id = :t AND id = :i"), {"t": str(tid), "i": rid})
++    await svc.run_daily_summary(session, t, _at(THU))
++    assert outbox == [] and (await _req(session, tid, rid)).status == "cancelled"
++
++
++# ── Risk team list, close and Home count ─────────────────────────────────────
++
++@pytest.mark.asyncio
++async def test_awaiting_list_close_and_home_count(session: AsyncSession, seed: dict) -> None:
++    t = await _tenant(session, seed)
++    tid: uuid.UUID = t.id  # type: ignore[assignment]
++    r_none = await _risk(session, tid, owner="Nomail", desc="Owner without email")
++    r_wait = await _risk(session, tid, desc="Silent owner")
++    await session.execute(update(OwnerRequest).where(OwnerRequest.tenant_id == tid)
++                          .where(OwnerRequest.record_id == r_wait).values(status="awaiting"))
++    await inc_svc.create_incident(session, tid, IncidentCreate(  # type: ignore[call-arg]
++        description="No owner yet on this incident", category="Compliance", severity="Low",
++        reported_by="Tunde", reported_at=date.today(), assigned_to=None), ACTOR)
++
++    assert await svc.team_counts(session, tid) == {"risks": 2, "incidents": 0}
++    items = await respond_svc.list_awaiting(session, tid, ALL)
++    labels = {i.record_id: i.status_label for i in items if i.record_type == "risk"}
++    assert labels == {r_none: "Owner has no working email", r_wait: "No answer after reminder"}
++    assert [i.record_type for i in await respond_svc.list_awaiting(session, tid, {"manage_risks": True})] == ["risk", "risk"]
++    assert await respond_svc.list_awaiting(session, tid, {"manage_incidents": True}) == []
++    with pytest.raises(PermissionDeniedError):
++        await respond_svc.list_awaiting(session, tid, {})
++
++    wait_id = uuid.UUID(next(i.id for i in items if i.record_id == r_wait))
++    other = await _tenant(session, seed)
++    with pytest.raises(ResourceNotFoundError):
++        await respond_svc.close_request(session, other.id, wait_id, CloseRequest(note="x"), ALL, ACTOR)  # type: ignore[arg-type]
++    with pytest.raises(PermissionDeniedError):
++        await respond_svc.close_request(session, tid, wait_id, CloseRequest(note="x"), {"manage_incidents": True}, ACTOR)
++    await respond_svc.close_request(session, tid, wait_id, CloseRequest(note="  Called Ada, done  "), ALL, ACTOR)
++    req = await _req(session, tid, r_wait)
++    assert (req.status, req.review_note, req.reviewed_by) == ("cancelled", "Called Ada, done", ACTOR)
++    with pytest.raises(ResourceNotFoundError):
++        await respond_svc.close_request(session, tid, wait_id, CloseRequest(note="again"), ALL, ACTOR)
++    assert await svc.team_counts(session, tid) == {"risks": 1, "incidents": 0}
++    with pytest.raises(ValueError):
++        CloseRequest(note="   ")
++
++
++@pytest.mark.asyncio
++async def test_awaiting_routes_and_home_field(client: AsyncClient, owner_headers: dict) -> None:
++    r = await client.get("/api/v1/owner-loop/awaiting", headers=owner_headers)
++    assert r.status_code == 200 and isinstance(r.json()["data"], list)
++    r = await client.post(f"/api/v1/owner-loop/requests/{uuid.uuid4()}/close", json={"note": "done"}, headers=owner_headers)
++    assert r.status_code == 404 and r.json()["data"] is None
++    r = await client.post(f"/api/v1/owner-loop/requests/{uuid.uuid4()}/close", json={"note": ""}, headers=owner_headers)
++    assert r.status_code == 422
++    r = await client.get("/api/v1/home", headers=owner_headers)
++    assert r.status_code == 200 and set(r.json()["data"]["owner_awaiting"]) == {"risks", "incidents"}
++    r = await client.get("/api/v1/owner-loop/awaiting")
++    assert r.status_code in (401, 403)
++
++
++# Plain (non-async) tests stay at the end: placed first, they leave the shared
++# event loop unset and the async session teardown fails (see CHECKS D8).
++# ── Working days ──────────────────────────────────────────────────────────────
++
++@pytest.mark.parametrize("start,end,expected", [
++    (MON, THU, 3), (FRI, FRI + timedelta(days=5), 3), (FRI, FRI + timedelta(days=3), 1),
++    (MON, MON, 0), (THU, MON, 0), (MON, MON + timedelta(days=14), 10),
++    (MON - timedelta(days=2), MON, 1), (MON - timedelta(days=1), MON, 1),
++])
++def test_working_days_between(start: date, end: date, expected: int) -> None:
++    assert working_days_between(start, end) == expected
++
++
++def test_summary_runs_in_the_8am_hour_of_working_days_only() -> None:
++    assert svc.summary_due(_at(MON).astimezone(LAGOS))
++    assert svc.summary_due(_at(FRI, 8, 59).astimezone(LAGOS))
++    assert not svc.summary_due(_at(MON, 9, 0).astimezone(LAGOS))
++    assert not svc.summary_due(_at(MON, 7, 59).astimezone(LAGOS))
++    assert not svc.summary_due(_at(MON + timedelta(days=5)).astimezone(LAGOS))
+diff --git a/backend/tests/test_owner_loop_triggers.py b/backend/tests/test_owner_loop_triggers.py
+index 38c8f80..f3deb04 100644
+--- a/backend/tests/test_owner_loop_triggers.py
++++ b/backend/tests/test_owner_loop_triggers.py
+@@ -345,17 +345,23 @@ async def test_settings_endpoints_envelope(client: AsyncClient, owner_headers: d
+ 
+ @pytest.mark.asyncio
+ async def test_jobs_scan_and_send_committed_rows(session: AsyncSession, seed: dict, monkeypatch) -> None:
+-    from app.scheduler.jobs import job_owner_loop_scan, job_owner_loop_send
++    from app.scheduler.jobs import job_owner_loop_scan, job_owner_loop_send, job_owner_loop_summary
+     monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: True)
++    monkeypatch.setattr(email_svc, "send_owner_summary_email", lambda **kw: True)
+     tid = await _tenant(session, seed)
+     await risk_svc.create_risk(session, tid, _risk(likelihood=1, impact=1, target_date=date.today() + timedelta(days=2)), ACTOR)
+     await session.commit()
+     await job_owner_loop_scan()
++    # Not urgent (batch 4): the 2-minute job leaves it for the 8 AM summary.
+     await job_owner_loop_send()
+     session.expire_all()
++    assert [q.status for q in await _requests(session, tid, "risk_action_due")] == ["queued"]
++    monkeypatch.setattr(svc, "summary_due", lambda local: True)
++    await job_owner_loop_summary()
++    session.expire_all()
+     reqs = await _requests(session, tid, "risk_action_due")
+     assert [(q.status, q.token_hash is not None) for q in reqs] == [("open", True)]
+-    await job_owner_loop_send()
++    await job_owner_loop_summary()
+     assert (await session.execute(
+         select(AuditLog.action).where(AuditLog.tenant_id == tid).where(AuditLog.action == "OWNER_EMAIL_SENT")
+     )).scalars().all() == ["OWNER_EMAIL_SENT"]
+diff --git a/docs/SMARTRISK_V2_BUILD.md b/docs/SMARTRISK_V2_BUILD.md
+index bdfca7c..52dd952 100644
+--- a/docs/SMARTRISK_V2_BUILD.md
++++ b/docs/SMARTRISK_V2_BUILD.md
+@@ -16,12 +16,12 @@ At the end of every session Claude outputs a fresh version of this file with all
+ ---
+  
+ **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
+-**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 and 2 (owner emails, triggers and send queue, migrations 078 and 079) on staging, batch 3 (owner response page and risk team review, migration 080) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 3 (owner response page, Owner Follow-up page) works on staging and SQL 080 ran in Supabase, then start batch 4 (working-day reminders, Awaiting owner response list, Home count, daily digest). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
++**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 to 3 (owner emails, triggers and send queue, owner response page, migrations 078 to 080) on staging, batch 4 (reminders, daily summary, Awaiting owner list, Home count, migration 081) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
++**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 4 (reminders, 8 AM summary, Awaiting owner tab, Home count) works on staging and SQL 081 ran in Supabase, then start batch 5 (bounces, edge cases, click-by-click test script). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+ 
+ ---
+ 
+-### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 3 (Owner Emails, Triggers, Responses)
++### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 4 (Owner Emails, Triggers, Responses, Reminders)
+ 
+ Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.
+ 
+@@ -51,9 +51,18 @@ Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user
+ - New `docs/SMARTRISK_V2_CHECKS.md`: build, test, browser and security checks (security section adapted from cloudflare/security-audit-skill), plus a lessons-learned log.
+ - Tests: `tests/test_owner_respond.py` (32); full suite 336 passed.
+ 
+-**Batches left:** 4 working-day reminders, Awaiting owner response list, Home count, daily digest. 5 bounces, expired plans, edge cases, then the click-by-click test script.
++**4. Reminders, daily summary, Awaiting owner, Home count (migration 081)**
++- `owner_requests.urgent` (High and Critical incidents) and `prev_token_hash` (the first link stays valid after a reminder). Existing high severity requests backfilled as urgent.
++- `services/working_days.py`: Monday to Friday on the workspace's dates, no holidays yet.
++- Urgent requests still go within 2 minutes. Everything else, and reminders, goes in one summary email per owner at 8 AM workspace time on working days (`job_owner_loop_summary`, hourly, `run_daily_summary`, `send_owner_summary_email`).
++- No answer after 3 working days (1 for urgent): one reminder with a fresh link. No answer after the same again: status awaiting, no more emails.
++- `GET /api/v1/owner-loop/awaiting`, `POST /api/v1/owner-loop/requests/{id}/close` (note required); Owner Follow-up gains the Awaiting owner tab (`?tab=awaiting`). Home shows a line with the count for users who can manage risks or incidents.
++- Dark-mode title colour fixed on Submissions Inbox, Submission Links and Recycle Bin.
++- Tests: `tests/test_owner_loop_reminders.py` (18); one batch 2 job test now expects the summary path; full suite 354 passed.
+ 
+-**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql` and `080_owner_responses.sql` in Supabase (staging, then production after main deploys). Fix the dark-mode title colour (`var(--navy)`) in `TriageQueue.tsx`, `TokenManager.tsx` and `RecycleBinModal.tsx`.
++**Batches left:** 5 bounces, expired plans, edge cases (one email for an incident and its linked risk), then the click-by-click test script.
++
++**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql`, `080_owner_responses.sql` and `081_owner_reminders.sql` in Supabase (staging, then production after main deploys).
+ 
+ ---
+ 
+diff --git a/docs/SMARTRISK_V2_CHECKS.md b/docs/SMARTRISK_V2_CHECKS.md
+index c202783..201544a 100644
+--- a/docs/SMARTRISK_V2_CHECKS.md
++++ b/docs/SMARTRISK_V2_CHECKS.md
+@@ -66,6 +66,8 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this
+ | D5 | HTTP tests that get a 4xx wait for the fire-and-forget `api_error_log` write (`_drain_error_log_writes` fixture), or the session teardown hangs on a lock. |
+ | D6 | After `expire_all()` or `expire()`, never touch an expired ORM attribute outside an awaited query (MissingGreenlet). Re-read with `populate_existing` or `await session.refresh(obj)`. |
+ | D7 | If a run is killed, recreate the test database before the next run. Leftover rows cause false failures. |
++| D8 | In a test module that uses the async `session` fixture, put plain (non-async) tests after the async ones. Placed first, they leave the shared event loop unset and every async teardown fails with "attached to a different loop". |
++| D9 | Time-based rules (working days, 8 AM runs, reminders) are tested with an explicit `now` passed in, across a weekend and in a non-UTC workspace. Never depend on the real clock. |
+ 
+ ## F. Frontend
+ 
+@@ -83,6 +85,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this
+ | F10 | Loading, empty, error and success states all render, including 410, 422 and 429 answers on public pages. |
+ | F11 | Forms: labels tied to inputs (`htmlFor`), `maxLength` matching the backend limit, `min` on dates matching the backend rule, error shown with `role="alert"`. |
+ | F12 | Never ship mockup sample values. Every element maps to real backend data. |
++| F13 | Text colour on cards and modals uses `var(--accent-text)` or `var(--text)`, never `var(--navy)` or `var(--accent)` (those stay dark navy in dark mode). |
+ 
+ ## G. Browser check (every new screen or email)
+ 
+@@ -152,3 +155,6 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
+ | 2026-12-01 | B15 | Owner answer details came back in JSONB key order, not the form's order. |
+ | 2026-12-01 | F6 | Owner Follow-up title used `var(--navy)` and was invisible in dark mode. The same pattern exists in `TriageQueue.tsx`, `TokenManager.tsx` and `RecycleBinModal.tsx` (not yet fixed). |
+ | 2026-12-01 | S9, B10 | Review found that editing a record's owner left the old owner's queued email and open link alive, and a new owner of a still-escalated risk was never asked. Owner changes now close other owners' requests and ask the new owner once. |
++| 2026-12-01 | F13 | Dark-mode titles fixed on Submissions Inbox, Submission Links and Recycle Bin (batch 4). Rule added so it does not come back. |
++| 2026-12-01 | D8 | Batch 4 tests: plain parametrised tests placed first made every async teardown fail. |
++| 2026-12-01 | B10 | A reminder needs a link, but only the link's hash is stored. The reminder issues a new link and keeps the first one valid (`prev_token_hash`), instead of storing raw tokens. |
+diff --git a/docs/SMARTRISK_V2_DECISIONS.md b/docs/SMARTRISK_V2_DECISIONS.md
+index 43aecd9..bcfae49 100644
+--- a/docs/SMARTRISK_V2_DECISIONS.md
++++ b/docs/SMARTRISK_V2_DECISIONS.md
+@@ -16,6 +16,9 @@ One line per decision, newest first. Started November 16, 2026. Decisions before
+ - 2026-12-01: Evidence from owners is a link (http or https), not a file upload.
+ - 2026-12-01: Changing a record's owner cancels the previous owner's queued email and open link.
+ - 2026-12-01: docs/SMARTRISK_V2_CHECKS.md is the build checklist; every bug adds a dated check.
++- 2026-12-01: Owner emails other than High and Critical incidents go in one summary per owner at 8 AM workspace time on working days (user's choice).
++- 2026-12-01: Owner reminder after 3 working days (1 for High and Critical incidents), then the Awaiting owner list after the same again; working days are Monday to Friday, no holidays in v1.
++- 2026-12-01: A reminder carries a new link and the first link stays valid; both close once the owner answers.
+ - 2026-12-01: Only Feature 2 of Eddu's brief (owner response loop) is built, in 5 batches; Feature 1 (AI insight approval) is on hold.
+ - 2026-12-01: Owner emails live beside the owner names in lookups.risk_owner_emails (migration 078), backfilled from each owner's latest valid risk email. One resolver (services/lookup.resolve_owner_email) decides an owner's email: a valid email on the record wins, else the list's email.
+ - 2026-12-01: Owner loop v1 triggers: Escalate and appetite breach are one trigger, Control stale is dropped (no control records), Action due uses the risk's single target_date. Move Resend to Pro ($20/month) before go-live.
+@@ -2371,3 +2374,9 @@ Raised by: Owner loop batch 3.
+ Options: Apply every owner answer to the record at once, or hold the answers that change the plan, status or owner for the risk team.
+ Chosen: Accept the action, acknowledge and progress updates apply at once. Proposed actions, already done, resolved and not mine wait on the Owner Follow-up page until approved; rejecting leaves the record unchanged. Links work once, expire after 14 days, and answer 410 when unavailable. Evidence is a link only. Dates are checked against the workspace's own today.
+ Why: An owner outside the team should not close a risk or move ownership alone, while simple confirmations should not create review work. Single-use hashed links limit what a forwarded email can do.
++
++**Decision: Owner reminders and the daily summary (December 1, 2026)**
++Raised by: Owner loop batch 4.
++Options: For combining alerts, send each at once, send the first at once and the rest at 5 PM, or one summary at 8 AM workspace time. For the reminder link, rotate the link (the first stops working), store raw tokens, or keep a second hash.
++Chosen: One summary per owner at 8 AM workspace time on working days, High and Critical incidents at once (user's choice on the decision card). Reminders after 3 working days (1 for High and Critical incidents), then the Awaiting owner list after the same again. The reminder link is new and the first link's hash is kept, so either link works until the owner answers.
++Why: Owners get one predictable email a day as the brief asks, urgent incidents are not delayed, raw tokens are never stored, and an owner who opens the first email late is not turned away.
+diff --git a/frontend/src/components/home/HomeSections.tsx b/frontend/src/components/home/HomeSections.tsx
+index a14070a..075096a 100644
+--- a/frontend/src/components/home/HomeSections.tsx
++++ b/frontend/src/components/home/HomeSections.tsx
+@@ -123,6 +123,22 @@ export function NextActions({ data, tourOn }: { data: HomeData; tourOn: boolean
+   );
+ }
+ 
++// ── Owner follow-ups waiting on the risk team ───────────────────────────────
++
++export function OwnerAwaiting({ risks, incidents }: { risks: number; incidents: number }) {
++  if (risks + incidents === 0) return null;
++  const parts = [
++    risks > 0 ? `${risks} ${risks === 1 ? 'risk' : 'risks'}` : '',
++    incidents > 0 ? `${incidents} ${incidents === 1 ? 'incident' : 'incidents'}` : '',
++  ].filter(Boolean);
++  return (
++    <p className="pl-note pl-alert" role="status">
++      {parts.join(' and ')} {risks + incidents === 1 ? 'is' : 'are'} waiting on an owner response.{' '}
++      <Link to="/owner-follow-up?tab=awaiting" className="pl-link-strong">Open Awaiting owner</Link>
++    </p>
++  );
++}
++
+ // ── Where the risk sits ──────────────────────────────────────────────────────
+ 
+ function Tags({ tags }: { tags: string[] }) {
+diff --git a/frontend/src/components/recycle/RecycleBinModal.tsx b/frontend/src/components/recycle/RecycleBinModal.tsx
+index 4dc4d52..fe9ed59 100644
+--- a/frontend/src/components/recycle/RecycleBinModal.tsx
++++ b/frontend/src/components/recycle/RecycleBinModal.tsx
+@@ -33,7 +33,7 @@ export default function RecycleBinModal({ open, onClose, onRestored, itemType =
+           {!loading && items.map(item => (
+             <div key={item.bin_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
+               <div>
+-                <p style={{ fontWeight: 700, fontSize: 13, color: 'var(--navy)', margin: 0 }}>{item.item_id} — {item.summary}</p>
++                <p style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent-text)', margin: 0 }}>{item.item_id} — {item.summary}</p>
+                 <p style={{ fontSize: 12, color: 'var(--muted)', margin: '2px 0 0' }}>
+                   Deleted by {item.deleted_by} · {item.days_left}d remaining
+                 </p>
+diff --git a/frontend/src/pages/Home.tsx b/frontend/src/pages/Home.tsx
+index 66664e7..3637cbc 100644
+--- a/frontend/src/pages/Home.tsx
++++ b/frontend/src/pages/Home.tsx
+@@ -12,7 +12,7 @@ import { useCanDo } from '../utils/permissions';
+ import { healthChip } from '../components/analytics/format';
+ import type { HealthStatus } from '../types/dashboard';
+ import SkyHero from '../components/home/SkyHero';
+-import { NextActions, RecentActivity, Tiles, WhereLists } from '../components/home/HomeSections';
++import { NextActions, OwnerAwaiting, RecentActivity, Tiles, WhereLists } from '../components/home/HomeSections';
+ import BriefCard from '../components/home/BriefCard';
+ import Tour from '../components/home/Tour';
+ import SetupView from '../components/home/SetupView';
+@@ -46,6 +46,8 @@ export default function Home() {
+   const hasIncident = modules.includes('incident');
+   const canGenerate = useCanDo('generate_ai');
+   const canSeeAudit = useCanDo('manage_settings');
++  const canRisks = useCanDo('manage_risks');
++  const canIncidents = useCanDo('manage_incidents');
+   const { data, isLoading, isError, refetch } = useHome();
+   const { data: me } = useProfile();
+   const { query: settingsQuery } = useSettings();
+@@ -134,6 +136,10 @@ export default function Home() {
+       </SkyHero>
+ 
+       <Tiles data={data} hasRisk={hasRisk} hasIncident={hasIncident} tourOn={onStep('sec-kpis')} />
++      <OwnerAwaiting
++        risks={canRisks ? data.owner_awaiting?.risks ?? 0 : 0}
++        incidents={canIncidents ? data.owner_awaiting?.incidents ?? 0 : 0}
++      />
+       {hasRisk && <NextActions data={data} tourOn={onStep('sec-actions')} />}
+       <WhereLists data={data} hasRisk={hasRisk} hasIncident={hasIncident} tourOn={onStep('sec-where')} />
+ 
+diff --git a/frontend/src/pages/OwnerFollowUp.tsx b/frontend/src/pages/OwnerFollowUp.tsx
+index 44019dc..53939ff 100644
+--- a/frontend/src/pages/OwnerFollowUp.tsx
++++ b/frontend/src/pages/OwnerFollowUp.tsx
+@@ -1,21 +1,26 @@
+ // src/pages/OwnerFollowUp.tsx
+ // Answers that owners sent back through their emailed link. Answers that need a
+ // check (proposed action, already done, resolved, not mine) change nothing until
+-// someone here approves them. The backend lists only the record types the user
+-// may manage, and re-checks that permission on approve and reject.
++// someone here approves them. The Awaiting owner tab lists items no owner answered
++// or that could not be emailed. The backend lists only the record types the user
++// may manage, and re-checks that permission on every action.
+ 
+ import { useState } from 'react';
++import { useSearchParams } from 'react-router-dom';
+ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+-import { listOwnerResponses, approveOwnerResponse, rejectOwnerResponse } from '../services/ownerLoop';
++import {
++  listOwnerResponses, approveOwnerResponse, rejectOwnerResponse, listOwnerAwaiting, closeOwnerRequest,
++} from '../services/ownerLoop';
+ import { useLookups } from '../hooks/useLookups';
+ import { useToast } from '../hooks/useToast';
+ import { usePaged } from '../hooks/usePaged';
+ import { Pager } from '../components/ui/Pager';
+ import { formatDate } from '../utils/format';
+-import { OWNER_REVIEW_PILL } from '../types/ownerLoop';
+-import type { OwnerResponseItem } from '../types/ownerLoop';
++import { OWNER_AWAITING_PILL, OWNER_FOLLOWUP_TABS, OWNER_REVIEW_PILL } from '../types/ownerLoop';
++import type { OwnerAwaitingItem, OwnerFollowUpTab, OwnerResponseItem } from '../types/ownerLoop';
+ 
+ const KEY = ['owner-loop', 'responses'] as const;
++const AWAITING_KEY = ['owner-loop', 'awaiting'] as const;
+ 
+ function ReviewPill({ item }: { item: OwnerResponseItem }) {
+   const p = OWNER_REVIEW_PILL[item.review_status ?? 'none'];
+@@ -130,8 +135,11 @@ function ReviewModal({ item, onClose }: { item: OwnerResponseItem; onClose: () =
+   );
+ }
+ 
+-export default function OwnerFollowUp() {
+-  const [pendingOnly, setPendingOnly] = useState(true);
++const LOADING = (
++  <div style={{ padding: 32, textAlign: 'center' }}><div className="sr-spinner" style={{ margin: '0 auto' }} /></div>
++);
++
++function AnswersPanel({ pendingOnly }: { pendingOnly: boolean }) {
+   const [openId, setOpenId] = useState<string | null>(null);
+   const { data, isLoading, isError } = useQuery({
+     queryKey: [...KEY, pendingOnly],
+@@ -142,74 +150,215 @@ export default function OwnerFollowUp() {
+   const paged = usePaged(rows);
+   const open = rows.find(r => r.id === openId) ?? null;
+ 
++  return (
++    <>
++      <p className="sf-help" style={{ margin: '0 0 12px' }}>
++        Answers from owners who used their emailed link. Simple answers are already saved on the record.
++        Proposed actions, “already done”, “resolved” and “not mine” wait here for your approval.
++      </p>
++      {isLoading ? LOADING : isError ? (
++        <div className="empty-state"><div className="empty-desc">Could not load owner answers. Please reload the page.</div></div>
++      ) : !rows.length ? (
++        <div className="empty-state">
++          <div className="empty-title">{pendingOnly ? 'Nothing waiting for review' : 'No owner answers yet'}</div>
++          <div className="empty-desc">Answers appear here when an owner responds to a follow-up email.</div>
++        </div>
++      ) : (
++        <div className="table-wrap">
++          <table className="table">
++            <thead>
++              <tr>
++                <th>Record</th>
++                <th>Owner</th>
++                <th>Answer</th>
++                <th>Answered by</th>
++                <th>Date</th>
++                <th>Status</th>
++              </tr>
++            </thead>
++            <tbody>
++              {paged.rows.map(item => (
++                <tr key={item.id} style={{ cursor: 'pointer' }} tabIndex={0}
++                  onClick={() => setOpenId(item.id)}
++                  onKeyDown={e => { if (e.key === 'Enter') setOpenId(item.id); }}>
++                  <td style={{ fontSize: 13, maxWidth: 280 }}>
++                    <div style={{ fontWeight: 700, fontFamily: 'monospace' }}>{item.record_id}</div>
++                    <div style={{ color: 'var(--muted)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
++                      {item.title}
++                    </div>
++                  </td>
++                  <td style={{ fontSize: 13 }}>{item.owner_name}</td>
++                  <td style={{ fontSize: 13 }}>{item.answer_label}</td>
++                  <td style={{ fontSize: 13 }}>{item.responder_name}</td>
++                  <td style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{formatDate(item.responded_at)}</td>
++                  <td><ReviewPill item={item} /></td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        </div>
++      )}
++      <Pager p={paged} />
++      {open && <ReviewModal key={open.id} item={open} onClose={() => setOpenId(null)} />}
++    </>
++  );
++}
++
++function CloseModal({ item, onClose }: { item: OwnerAwaitingItem; onClose: () => void }) {
++  const qc = useQueryClient();
++  const toast = useToast();
++  const [note, setNote] = useState('');
++  const close = useMutation({
++    mutationFn: () => closeOwnerRequest(item.id, note.trim()),
++    onSuccess: () => {
++      qc.invalidateQueries({ queryKey: AWAITING_KEY });
++      qc.invalidateQueries({ queryKey: ['dashboard', 'home'] });
++      toast('Closed. It is off the Awaiting owner list.', 'success');
++      onClose();
++    },
++    onError: (e: Error) => toast(e.message || 'Could not close it.', 'error'),
++  });
++
++  return (
++    <div className="modal-backdrop show">
++      <div className="modal" style={{ maxWidth: 520 }} role="dialog" aria-modal="true" aria-labelledby="ofu-close-title">
++        <div className="modal-hd">
++          <div>
++            <h2 className="modal-title" id="ofu-close-title">{item.record_id}</h2>
++            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{item.title}</div>
++          </div>
++          <button className="btn-icon" onClick={onClose} aria-label="Close">
++            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
++              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
++            </svg>
++          </button>
++        </div>
++        <div className="modal-bd">
++          <div className="sub-pills">
++            <span className={`status-pill ${OWNER_AWAITING_PILL[item.status]}`}>{item.status_label}</span>
++          </div>
++          <div className="sub-field">
++            <span className="sub-label">Asked because</span>
++            <div className="sub-value">{item.trigger_label}{item.owner_name ? ` (owner: ${item.owner_name})` : ''}</div>
++          </div>
++          <div className="sub-field">
++            <span className="sub-label">History</span>
++            <div className="sub-value">
++              Raised {formatDate(item.raised_at)}
++              {item.sent_at && `, emailed ${formatDate(item.sent_at)}`}
++              {item.reminded_at && `, reminded ${formatDate(item.reminded_at)}`}
++              {item.awaiting_at && `, no answer by ${formatDate(item.awaiting_at)}`}
++            </div>
++          </div>
++          <div className="field">
++            <label htmlFor="ofu-close-note">How was it followed up? <span style={{ color: '#ef4444' }}>*</span></label>
++            <textarea id="ofu-close-note" maxLength={1000} value={note} onChange={e => setNote(e.target.value)}
++              placeholder="For example: called the owner, they will update the risk this week." />
++            <span className="field-hint">Kept in the audit log. Any link sent for this item stops working.</span>
++          </div>
++          <div className="sub-actions-bar">
++            <button className="btn btn-primary btn-compact" disabled={close.isPending || !note.trim()} onClick={() => close.mutate()}>
++              {close.isPending ? 'Closing…' : 'Close item'}
++            </button>
++            <button className="btn btn-secondary btn-compact" disabled={close.isPending} onClick={onClose}>Cancel</button>
++          </div>
++        </div>
++      </div>
++    </div>
++  );
++}
++
++function AwaitingPanel() {
++  const [openId, setOpenId] = useState<string | null>(null);
++  const { data, isLoading, isError } = useQuery({
++    queryKey: AWAITING_KEY,
++    queryFn: listOwnerAwaiting,
++    staleTime: 30_000,
++  });
++  const rows = data ?? [];
++  const paged = usePaged(rows);
++  const open = rows.find(r => r.id === openId) ?? null;
++
++  return (
++    <>
++      <p className="sf-help" style={{ margin: '0 0 12px' }}>
++        Items an owner has not answered after the reminder, and items with no owner or no owner email.
++        Follow them up yourself, then close them here with a note.
++      </p>
++      {isLoading ? LOADING : isError ? (
++        <div className="empty-state"><div className="empty-desc">Could not load the list. Please reload the page.</div></div>
++      ) : !rows.length ? (
++        <div className="empty-state">
++          <div className="empty-title">Nothing is waiting on an owner</div>
++          <div className="empty-desc">Items appear here when an owner does not answer, or cannot be emailed.</div>
++        </div>
++      ) : (
++        <div className="table-wrap">
++          <table className="table">
++            <thead>
++              <tr>
++                <th>Record</th>
++                <th>Owner</th>
++                <th>Asked because</th>
++                <th>Since</th>
++                <th>Status</th>
++              </tr>
++            </thead>
++            <tbody>
++              {paged.rows.map(item => (
++                <tr key={item.id} style={{ cursor: 'pointer' }} tabIndex={0}
++                  onClick={() => setOpenId(item.id)}
++                  onKeyDown={e => { if (e.key === 'Enter') setOpenId(item.id); }}>
++                  <td style={{ fontSize: 13, maxWidth: 280 }}>
++                    <div style={{ fontWeight: 700, fontFamily: 'monospace' }}>{item.record_id}</div>
++                    <div style={{ color: 'var(--muted)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
++                      {item.title}
++                    </div>
++                  </td>
++                  <td style={{ fontSize: 13 }}>{item.owner_name || 'None'}</td>
++                  <td style={{ fontSize: 13 }}>{item.trigger_label}</td>
++                  <td style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
++                    {formatDate(item.awaiting_at ?? item.raised_at)}
++                  </td>
++                  <td><span className={`status-pill ${OWNER_AWAITING_PILL[item.status]}`}>{item.status_label}</span></td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        </div>
++      )}
++      <Pager p={paged} />
++      {open && <CloseModal key={open.id} item={open} onClose={() => setOpenId(null)} />}
++    </>
++  );
++}
++
++function isTab(v: string | null): v is OwnerFollowUpTab {
++  return OWNER_FOLLOWUP_TABS.some(t => t.id === v);
++}
++
++export default function OwnerFollowUp() {
++  const [params, setParams] = useSearchParams();
++  const raw = params.get('tab');
++  const tab: OwnerFollowUpTab = isTab(raw) ? raw : 'review';
++
+   return (
+     <div>
+       <div className="card">
+         <div className="card-title" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+           <span style={{ fontWeight: 800 }}>Owner Follow-up</span>
+-          <div style={{ display: 'flex', gap: 8 }}>
+-            <button className={`btn btn-compact ${pendingOnly ? 'btn-primary' : 'btn-secondary'}`}
+-              aria-pressed={pendingOnly} onClick={() => { setPendingOnly(true); paged.setPage(1); }}>
+-              Needs review
+-            </button>
+-            <button className={`btn btn-compact ${!pendingOnly ? 'btn-primary' : 'btn-secondary'}`}
+-              aria-pressed={!pendingOnly} onClick={() => { setPendingOnly(false); paged.setPage(1); }}>
+-              All answers
+-            </button>
++          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="tablist">
++            {OWNER_FOLLOWUP_TABS.map(t => (
++              <button key={t.id} role="tab" aria-selected={tab === t.id}
++                className={`btn btn-compact ${tab === t.id ? 'btn-primary' : 'btn-secondary'}`}
++                onClick={() => setParams(t.id === 'review' ? {} : { tab: t.id }, { replace: true })}>
++                {t.label}
++              </button>
++            ))}
+           </div>
+         </div>
+-        <p className="sf-help" style={{ margin: '0 0 12px' }}>
+-          Answers from owners who used their emailed link. Simple answers are already saved on the record.
+-          Proposed actions, “already done”, “resolved” and “not mine” wait here for your approval.
+-        </p>
+-
+-        {isLoading ? (
+-          <div style={{ padding: 32, textAlign: 'center' }}><div className="sr-spinner" style={{ margin: '0 auto' }} /></div>
+-        ) : isError ? (
+-          <div className="empty-state"><div className="empty-desc">Could not load owner answers. Please reload the page.</div></div>
+-        ) : !rows.length ? (
+-          <div className="empty-state">
+-            <div className="empty-title">{pendingOnly ? 'Nothing waiting for review' : 'No owner answers yet'}</div>
+-            <div className="empty-desc">Answers appear here when an owner responds to a follow-up email.</div>
+-          </div>
+-        ) : (
+-          <div className="table-wrap">
+-            <table className="table">
+-              <thead>
+-                <tr>
+-                  <th>Record</th>
+-                  <th>Owner</th>
+-                  <th>Answer</th>
+-                  <th>Answered by</th>
+-                  <th>Date</th>
+-                  <th>Status</th>
+-                </tr>
+-              </thead>
+-              <tbody>
+-                {paged.rows.map(item => (
+-                  <tr key={item.id} style={{ cursor: 'pointer' }} tabIndex={0}
+-                    onClick={() => setOpenId(item.id)}
+-                    onKeyDown={e => { if (e.key === 'Enter') setOpenId(item.id); }}>
+-                    <td style={{ fontSize: 13, maxWidth: 280 }}>
+-                      <div style={{ fontWeight: 700, fontFamily: 'monospace' }}>{item.record_id}</div>
+-                      <div style={{ color: 'var(--muted)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+-                        {item.title}
+-                      </div>
+-                    </td>
+-                    <td style={{ fontSize: 13 }}>{item.owner_name}</td>
+-                    <td style={{ fontSize: 13 }}>{item.answer_label}</td>
+-                    <td style={{ fontSize: 13 }}>{item.responder_name}</td>
+-                    <td style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{formatDate(item.responded_at)}</td>
+-                    <td><ReviewPill item={item} /></td>
+-                  </tr>
+-                ))}
+-              </tbody>
+-            </table>
+-          </div>
+-        )}
+-        <Pager p={paged} />
++        {tab === 'awaiting' ? <AwaitingPanel /> : <AnswersPanel key={tab} pendingOnly={tab === 'review'} />}
+       </div>
+-      {open && <ReviewModal key={open.id} item={open} onClose={() => setOpenId(null)} />}
+     </div>
+   );
+ }
+diff --git a/frontend/src/pages/TokenManager.tsx b/frontend/src/pages/TokenManager.tsx
+index 2b69c8a..c1bbd27 100644
+--- a/frontend/src/pages/TokenManager.tsx
++++ b/frontend/src/pages/TokenManager.tsx
+@@ -79,7 +79,7 @@ export default function TokenManager() {
+               </svg>
+               Risk Register
+             </button>
+-            <span style={{ fontWeight: 800, color: 'var(--navy)' }}>Submission Links<Explain id="submission-link" /></span>
++            <span style={{ fontWeight: 800, color: 'var(--accent-text)' }}>Submission Links<Explain id="submission-link" /></span>
+           </div>
+           <button className="btn btn-primary btn-compact" onClick={() => setShowCreate(true)}>
+             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+diff --git a/frontend/src/pages/TriageQueue.tsx b/frontend/src/pages/TriageQueue.tsx
+index d9128a4..f4fa7a9 100644
+--- a/frontend/src/pages/TriageQueue.tsx
++++ b/frontend/src/pages/TriageQueue.tsx
+@@ -231,7 +231,7 @@ export default function TriageQueue() {
+               </svg>
+               Risk Register
+             </button>
+-            <span style={{ fontWeight: 800, color: 'var(--navy)' }}>Submissions Inbox</span>
++            <span style={{ fontWeight: 800, color: 'var(--accent-text)' }}>Submissions Inbox</span>
+           </div>
+         </div>
+ 
+diff --git a/frontend/src/services/ownerLoop.ts b/frontend/src/services/ownerLoop.ts
+index b1e241b..3543782 100644
+--- a/frontend/src/services/ownerLoop.ts
++++ b/frontend/src/services/ownerLoop.ts
+@@ -2,7 +2,7 @@
+ 
+ import { apiGet, apiPatch, apiPost } from './api';
+ import type {
+-  OwnerLoopSettings, OwnerLoopSettingsPatch, OwnerResponseItem, OwnerReviewDecision,
++  OwnerAwaitingItem, OwnerLoopSettings, OwnerLoopSettingsPatch, OwnerResponseItem, OwnerReviewDecision,
+ } from '../types/ownerLoop';
+ 
+ export async function getOwnerLoopSettings(): Promise<OwnerLoopSettings> {
+@@ -24,3 +24,11 @@ export async function approveOwnerResponse(id: string, payload: OwnerReviewDecis
+ export async function rejectOwnerResponse(id: string, payload: OwnerReviewDecision): Promise<{ review_status: string }> {
+   return apiPost<{ review_status: string }>(`/api/v1/owner-loop/responses/${encodeURIComponent(id)}/reject`, payload);
+ }
++
++export async function listOwnerAwaiting(): Promise<OwnerAwaitingItem[]> {
++  return apiGet<OwnerAwaitingItem[]>('/api/v1/owner-loop/awaiting');
++}
++
++export async function closeOwnerRequest(id: string, note: string): Promise<{ status: string }> {
++  return apiPost<{ status: string }>(`/api/v1/owner-loop/requests/${encodeURIComponent(id)}/close`, { note });
++}
+diff --git a/frontend/src/types/home.ts b/frontend/src/types/home.ts
+index 4fadfca..2d5f64a 100644
+--- a/frontend/src/types/home.ts
++++ b/frontend/src/types/home.ts
+@@ -80,4 +80,6 @@ export interface HomeData {
+   incident_feed: IncidentFeedEntry[];
+   brief: UnifiedBrief | null;
+   setup: HomeSetup;
++  // Owner follow-ups the risk team has to pick up (no answer after reminder, no owner, no email).
++  owner_awaiting: { risks: number; incidents: number };
+ }
+diff --git a/frontend/src/types/ownerLoop.ts b/frontend/src/types/ownerLoop.ts
+index 28c3760..aee3793 100644
+--- a/frontend/src/types/ownerLoop.ts
++++ b/frontend/src/types/ownerLoop.ts
+@@ -90,3 +90,35 @@ export const OWNER_REVIEW_PILL: Record<OwnerReviewStatus | 'none', { cls: string
+   rejected: { cls: 'triage-closed',   label: 'Rejected' },
+   none:     { cls: 'triage-merged',   label: 'Recorded' },
+ };
++
++// ── Awaiting owner (risk team list) ─────────────────────────────────────────
++
++export type OwnerAwaitingStatus = 'awaiting' | 'unreachable' | 'no_owner';
++
++export interface OwnerAwaitingItem {
++  id: string;
++  record_type: 'risk' | 'incident';
++  record_id: string;
++  title: string;
++  trigger_label: string;
++  owner_name: string;
++  status: OwnerAwaitingStatus;
++  status_label: string;
++  raised_at: string | null;
++  sent_at: string | null;
++  reminded_at: string | null;
++  awaiting_at: string | null;
++}
++
++export const OWNER_AWAITING_PILL: Record<OwnerAwaitingStatus, string> = {
++  awaiting:    'triage-pending',
++  unreachable: 'triage-draft',
++  no_owner:    'triage-closed',
++};
++
++export type OwnerFollowUpTab = 'review' | 'all' | 'awaiting';
++export const OWNER_FOLLOWUP_TABS: { id: OwnerFollowUpTab; label: string }[] = [
++  { id: 'review',   label: 'Needs review' },
++  { id: 'all',      label: 'All answers' },
++  { id: 'awaiting', label: 'Awaiting owner' },
++];

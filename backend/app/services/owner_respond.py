@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import urlparse
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import PermissionDeniedError, ResourceNotFoundError, ValidationError
@@ -26,8 +26,8 @@ from app.models.risk import Risk
 from app.models.tenant import Tenant
 from app.schemas.incident import IncidentUpdate
 from app.schemas.owner_loop import (
-    OwnerResponseItem, RespondAnswer, RespondField, RespondResult, RespondSubmit, RespondView,
-    ReviewDecision,
+    CloseRequest, OwnerAwaitingItem, OwnerResponseItem, RespondAnswer, RespondField, RespondResult,
+    RespondSubmit, RespondView, ReviewDecision,
 )
 from app.schemas.risk import RiskUpdate, display_title
 from app.services import incident as inc_svc
@@ -35,7 +35,7 @@ from app.services import risk as risk_svc
 from app.services.clock import local_now
 from app.services.lookup import clean_owner_email, get_lookups
 from app.services.owner_loop import (
-    TRIGGERS, can_email, has_live_request, hash_token, raise_request, record_summary,
+    TEAM_STATUSES, TRIGGERS, can_email, has_live_request, hash_token, raise_request, record_summary,
 )
 from app.services.incident_status import STAGES, normalise_status
 
@@ -179,7 +179,9 @@ async def _by_token(db: AsyncSession, raw: str, lock: bool = False) -> OwnerRequ
     """The live request for a raw token, or LinkUnavailable. Never leaks which part failed beyond the state."""
     if not 20 <= len(raw) <= 100:
         raise LinkUnavailable('invalid')
-    q = select(OwnerRequest).where(OwnerRequest.token_hash == hash_token(raw))
+    h = hash_token(raw)
+    # The reminder's link, or the first email's link (still valid after a reminder).
+    q = select(OwnerRequest).where(or_(OwnerRequest.token_hash == h, OwnerRequest.prev_token_hash == h))
     if lock:
         q = q.with_for_update()
     req = (await db.execute(q)).scalar_one_or_none()
@@ -315,6 +317,24 @@ def _iso(v: object) -> str | None:
     return v.isoformat() if isinstance(v, datetime) else None
 
 
+async def _titles(db: AsyncSession, tenant_id: UUID, rows: list[OwnerRequest]) -> dict[tuple[str, str], str]:
+    titles: dict[tuple[str, str], str] = {}
+    risk_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'risk']
+    inc_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'incident']
+    if risk_ids:
+        for rk in (await db.execute(
+            select(Risk.id, Risk.title, Risk.description).where(Risk.tenant_id == tenant_id).where(Risk.id.in_(risk_ids))
+        )).all():
+            titles[('risk', str(rk.id))] = display_title(rk.title, rk.description, str(rk.id))
+    if inc_ids:
+        for ik in (await db.execute(
+            select(Incident.id, Incident.title, Incident.description)
+            .where(Incident.tenant_id == tenant_id).where(Incident.id.in_(inc_ids))
+        )).all():
+            titles[('incident', str(ik.id))] = display_title(ik.title, ik.description, str(ik.id))
+    return titles
+
+
 async def list_responses(
     db: AsyncSession, tenant_id: UUID, permissions: dict[str, Any], pending_only: bool,
 ) -> list[OwnerResponseItem]:
@@ -332,21 +352,7 @@ async def list_responses(
     if pending_only:
         q = q.where(OwnerRequest.review_status == 'pending')
     rows = list((await db.execute(q)).scalars().all())
-
-    titles: dict[tuple[str, str], str] = {}
-    risk_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'risk']
-    inc_ids = [str(r.record_id) for r in rows if str(r.record_type) == 'incident']
-    if risk_ids:
-        for rk in (await db.execute(
-            select(Risk.id, Risk.title, Risk.description).where(Risk.tenant_id == tenant_id).where(Risk.id.in_(risk_ids))
-        )).all():
-            titles[('risk', str(rk.id))] = display_title(rk.title, rk.description, str(rk.id))
-    if inc_ids:
-        for ik in (await db.execute(
-            select(Incident.id, Incident.title, Incident.description)
-            .where(Incident.tenant_id == tenant_id).where(Incident.id.in_(inc_ids))
-        )).all():
-            titles[('incident', str(ik.id))] = display_title(ik.title, ik.description, str(ik.id))
+    titles = await _titles(db, tenant_id, rows)
 
     out: list[OwnerResponseItem] = []
     for r in rows:
@@ -456,4 +462,62 @@ async def reject(
     req.review_note = decision.note  # type: ignore[assignment]
     label = ANSWERS[str(req.record_type)][str(req.answer)][0]
     db.add(_audit(req, user_email, 'OWNER_RESPONSE_REJECTED', f"{label} rejected, record unchanged"))
+    await db.flush()
+
+
+# ── Awaiting owner (risk team list) ───────────────────────────────────────────
+
+TEAM_STATUS_LABELS: dict[str, str] = {
+    'awaiting': 'No answer after reminder',
+    'unreachable': 'Owner has no working email',
+    'no_owner': 'No owner set',
+}
+
+
+async def list_awaiting(db: AsyncSession, tenant_id: UUID, permissions: dict[str, Any]) -> list[OwnerAwaitingItem]:
+    types = [t for t in ('risk', 'incident') if _can_review(t, permissions)]
+    if not types:
+        raise PermissionDeniedError("Permission denied: manage_risks or manage_incidents required")
+    rows = list((await db.execute(
+        select(OwnerRequest)
+        .where(OwnerRequest.tenant_id == tenant_id)
+        .where(OwnerRequest.record_type.in_(types))
+        .where(OwnerRequest.status.in_(TEAM_STATUSES))
+        .order_by(OwnerRequest.created_at.desc())
+        .limit(500)
+    )).scalars().all())
+    titles = await _titles(db, tenant_id, rows)
+    out: list[OwnerAwaitingItem] = []
+    for r in rows:
+        rtype, rid, status = str(r.record_type), str(r.record_id), str(r.status)
+        out.append(OwnerAwaitingItem(
+            id=str(r.id), record_type=rtype, record_id=rid,
+            title=titles.get((rtype, rid), rid),
+            trigger_label=TRIGGERS.get(str(r.trigger), ('', str(r.trigger)))[1],
+            owner_name=str(r.owner_name or ''),
+            status=status, status_label=TEAM_STATUS_LABELS.get(status, status),
+            raised_at=_iso(r.created_at), sent_at=_iso(r.sent_at),
+            reminded_at=_iso(r.reminded_at), awaiting_at=_iso(r.awaiting_at),
+        ))
+    return out
+
+
+async def close_request(
+    db: AsyncSession, tenant_id: UUID, request_id: UUID, body: CloseRequest,
+    permissions: dict[str, Any], user_email: str,
+) -> None:
+    """The risk team followed it up another way. Any link for it stops working."""
+    req = (await db.execute(
+        select(OwnerRequest).where(OwnerRequest.tenant_id == tenant_id).where(OwnerRequest.id == request_id)
+        .with_for_update()
+    )).scalar_one_or_none()
+    if req is None or str(req.status) not in TEAM_STATUSES:
+        raise ResourceNotFoundError("Item not found on the Awaiting owner list.")
+    if not _can_review(str(req.record_type), permissions):
+        raise PermissionDeniedError("Permission denied")
+    req.status = 'cancelled'  # type: ignore[assignment]
+    req.reviewed_by = user_email  # type: ignore[assignment]
+    req.reviewed_at = datetime.now(timezone.utc)  # type: ignore[assignment]
+    req.review_note = body.note  # type: ignore[assignment]
+    db.add(_audit(req, user_email, 'OWNER_FOLLOWUP_CLOSED', f"Closed by the risk team: {body.note}"))
     await db.flush()

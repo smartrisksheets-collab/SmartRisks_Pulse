@@ -4,8 +4,13 @@
 A trigger that fires adds one owner_requests row per record, trigger and event
 (event_key). The unique key stops a second email for the same event, and a
 7-day cool-down stops a rating that moves back and forth from emailing again.
-Rows start 'queued'; send_queued (scheduler) emails them after the save has
-committed, so a rolled-back save never sends anything.
+Rows start 'queued' and are emailed only after the save has committed, so a
+rolled-back save never sends anything. Urgent rows (High and Critical incidents)
+go within 2 minutes. The rest, and all reminders, go in one summary email per
+owner at 8 AM workspace time on working days (decision 2026-12-01).
+
+Clock: no answer after 3 working days (1 for urgent) sends one reminder; no
+answer after the same again moves the request to 'awaiting' for the risk team.
 """
 
 import asyncio
@@ -15,8 +20,9 @@ import secrets
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,8 +40,10 @@ from app.services.incident_severity import get_severity_ranks, get_sla_map, high
 from app.services.incident_status import (
     OPEN_STATUSES, normalise_status, resolve_by, target_hours_for, effective_sla,
 )
+from app.services.clock import zone_name
 from app.services.lookup import owner_email_for
 from app.services.risk_status import OPEN_MITIGATION, ai_status, appetite_status, threshold_for
+from app.services.working_days import is_working_day, working_days_between
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +52,11 @@ COOLDOWN_DAYS = 7
 DUE_SOON_DAYS = 7
 MAX_SEND_ATTEMPTS = 5
 SYSTEM_ACTOR = "system"
+REMINDER_DAYS = 3
+URGENT_REMINDER_DAYS = 1
+SUMMARY_HOUR = 8
+# Requests the risk team has to pick up: no answer after the reminder, no owner, no email.
+TEAM_STATUSES = ('awaiting', 'unreachable', 'no_owner')
 
 # key: (record_type, label, description, default on)
 TRIGGERS: dict[str, tuple[str, str, str, bool]] = {
@@ -178,6 +191,7 @@ async def raise_request(
     today: date,
     enabled: dict[str, bool] | None = None,
     ignore_cooldown: bool = False,
+    urgent: bool = False,
 ) -> OwnerRequest | None:
     """Record one owner request for a trigger event. None when off, a duplicate, or cooling down."""
     flags = enabled if enabled is not None else await enabled_triggers(db, tenant_id)
@@ -217,7 +231,7 @@ async def raise_request(
         .values(
             tenant_id=tenant_id, record_type=record_type, record_id=record_id,
             trigger=trigger, event_key=event_key, owner_name=name, owner_email=email,
-            status=status, created_by=actor,
+            status=status, created_by=actor, urgent=urgent,
         )
         .on_conflict_do_nothing(constraint="uq_owner_requests_event")
         .returning(OwnerRequest.id)
@@ -373,9 +387,10 @@ async def on_incident_saved(
     now = incident_snapshot(inc)
     flags = await enabled_triggers(db, tenant_id)
     owner = now["assigned_to"] or None
+    high = set(high_severity_labels(await get_severity_ranks(db, tenant_id)))
     common: dict[str, Any] = dict(
         record_type='incident', record_id=str(inc.id), owner=owner, record_email=None,
-        actor=actor, today=today, enabled=flags,
+        actor=actor, today=today, enabled=flags, urgent=now["severity"] in high,
     )
 
     if before is not None and before["assigned_to"] != now["assigned_to"]:
@@ -383,7 +398,6 @@ async def on_incident_saved(
     if owner and (before is None or before["assigned_to"] != owner):
         await raise_request(db, tenant_id, trigger='incident_assigned', event_key=owner, **common)
 
-    high = set(high_severity_labels(await get_severity_ranks(db, tenant_id)))
     if now["severity"] in high and (before is None or before["severity"] not in high):
         await raise_request(
             db, tenant_id, trigger='incident_high_severity', event_key=today.isoformat(), **common,
@@ -426,6 +440,7 @@ async def scan_dates(db: AsyncSession, tenant_id: UUID, today: date) -> int:
 
     if flags.get('incident_overdue'):
         sla = effective_sla(await get_sla_map(db, tenant_id))
+        high = set(high_severity_labels(await get_severity_ranks(db, tenant_id)))
         incidents = (await db.execute(
             select(Incident)
             .where(Incident.tenant_id == tenant_id)
@@ -441,7 +456,7 @@ async def scan_dates(db: AsyncSession, tenant_id: UUID, today: date) -> int:
             req = await raise_request(
                 db, tenant_id, record_type='incident', record_id=str(inc.id), trigger='incident_overdue',
                 event_key='', owner=str(inc.assigned_to or ''), record_email=None,
-                actor=SYSTEM_ACTOR, today=today, enabled=flags,
+                actor=SYSTEM_ACTOR, today=today, enabled=flags, urgent=str(inc.severity or '') in high,
             )
             raised += 1 if req is not None else 0
 
@@ -504,27 +519,59 @@ async def record_summary(db: AsyncSession, req: OwnerRequest, today: date) -> di
     }
 
 
-async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
-    """Send one queued request. Returns the new status. The caller commits."""
-    from app.services.email import send_owner_request_email
-    tenant = await db.get(Tenant, req.tenant_id)
+def _audit(req: OwnerRequest, action: str, summary: str) -> AuditLog:
+    return AuditLog(
+        tenant_id=req.tenant_id, user_email=SYSTEM_ACTOR, action=action,
+        module='Risk' if str(req.record_type) == 'risk' else 'Incident', record_id=str(req.record_id),
+        summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: {summary}'[:200],
+    )
+
+
+async def _prepare(db: AsyncSession, req: OwnerRequest, tenant: Tenant | None, today: date) -> dict[str, str] | None:
+    """The email summary for a request, or None after closing a request that must not be emailed:
+    plan ended, record deleted, or the record's owner changed since it was raised."""
     if not can_email(tenant, today):
         req.status = 'blocked_plan'  # type: ignore[assignment]
-        return 'blocked_plan'
+        return None
     ctx = await record_summary(db, req, today)
     if ctx is None:
         req.status = 'cancelled'  # type: ignore[assignment]
-        return 'cancelled'
+        return None
     current_owner = ctx.pop("owner")
     if current_owner != str(req.owner_name or ''):
-        # Reassigned after this was queued: the new owner gets their own request.
+        # Reassigned after this was raised: the new owner gets their own request.
         req.status = 'cancelled'  # type: ignore[assignment]
-        db.add(AuditLog(
-            tenant_id=req.tenant_id, user_email=SYSTEM_ACTOR, action='OWNER_REQUEST',
-            module='Risk' if str(req.record_type) == 'risk' else 'Incident', record_id=str(req.record_id),
-            summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: owner changed before sending, cancelled'[:200],
-        ))
-        return 'cancelled'
+        db.add(_audit(req, 'OWNER_REQUEST', 'owner changed before sending, cancelled'))
+        return None
+    return ctx
+
+
+def _count_failure(req: OwnerRequest) -> None:
+    req.send_attempts = int(req.send_attempts or 0) + 1  # type: ignore[assignment]
+    if int(req.send_attempts) >= MAX_SEND_ATTEMPTS:  # type: ignore[arg-type]
+        req.status = 'unreachable'  # type: ignore[assignment]
+
+
+def _mark_sent(req: OwnerRequest, raw: str, reminder: bool, now: datetime) -> None:
+    if reminder:
+        # The first link keeps working; either link works once (both live on this one row).
+        req.prev_token_hash = req.token_hash  # type: ignore[assignment]
+        req.reminded_at = now  # type: ignore[assignment]
+    else:
+        req.sent_at = now  # type: ignore[assignment]
+        req.status = 'open'  # type: ignore[assignment]
+    req.token_hash = hash_token(raw)  # type: ignore[assignment]
+    req.expires_at = now + timedelta(days=LINK_DAYS)  # type: ignore[assignment]
+    req.send_attempts = 0  # type: ignore[assignment]
+
+
+async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
+    """Send one urgent queued request at once. Returns the new status. The caller commits."""
+    from app.services.email import send_owner_request_email
+    tenant = await db.get(Tenant, req.tenant_id)
+    ctx = await _prepare(db, req, tenant, today)
+    if ctx is None:
+        return str(req.status)
     raw = secrets.token_urlsafe(32)
     sent = await asyncio.to_thread(
         send_owner_request_email,
@@ -535,22 +582,11 @@ async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
         days=LINK_DAYS,
         **ctx,
     )
-    req.send_attempts = int(req.send_attempts or 0) + 1  # type: ignore[assignment]
     if not sent:
-        if int(req.send_attempts) >= MAX_SEND_ATTEMPTS:  # type: ignore[arg-type]
-            req.status = 'unreachable'  # type: ignore[assignment]
-            return 'unreachable'
-        return 'queued'
-    now = datetime.now(timezone.utc)
-    req.token_hash = hash_token(raw)  # type: ignore[assignment]
-    req.expires_at = now + timedelta(days=LINK_DAYS)  # type: ignore[assignment]
-    req.sent_at = now  # type: ignore[assignment]
-    req.status = 'open'  # type: ignore[assignment]
-    db.add(AuditLog(
-        tenant_id=req.tenant_id, user_email=SYSTEM_ACTOR, action='OWNER_EMAIL_SENT',
-        module='Risk' if str(req.record_type) == 'risk' else 'Incident', record_id=str(req.record_id),
-        summary=f'{TRIGGERS.get(str(req.trigger), ("", str(req.trigger)))[1]}: email sent to {req.owner_name}'[:200],
-    ))
+        _count_failure(req)
+        return str(req.status)
+    _mark_sent(req, raw, False, datetime.now(timezone.utc))
+    db.add(_audit(req, 'OWNER_EMAIL_SENT', f'email sent to {req.owner_name}'))
     return 'open'
 
 
@@ -561,16 +597,112 @@ async def record_send_error(db: AsyncSession, request_id: UUID) -> None:
     )).scalar_one_or_none()
     if req is None or str(req.status) != 'queued':
         return
-    req.send_attempts = int(req.send_attempts or 0) + 1  # type: ignore[assignment]
-    if int(req.send_attempts) >= MAX_SEND_ATTEMPTS:  # type: ignore[arg-type]
-        req.status = 'unreachable'  # type: ignore[assignment]
+    _count_failure(req)
 
 
 async def queued_ids(db: AsyncSession, limit: int = 50) -> list[UUID]:
+    """Urgent queued requests, oldest first. The rest wait for the daily summary."""
     rows = (await db.execute(
         select(OwnerRequest.id)
         .where(OwnerRequest.status == 'queued')
+        .where(OwnerRequest.urgent.is_(True))
         .order_by(OwnerRequest.created_at)
         .limit(limit)
     )).scalars().all()
     return [UUID(str(r)) for r in rows]
+
+
+# ── Daily summary, reminders and the awaiting list ────────────────────────────
+
+def summary_due(local: datetime) -> bool:
+    """The summary goes in the 8 AM hour of a working day, workspace time."""
+    return local.hour == SUMMARY_HOUR and is_working_day(local.date())
+
+
+def _local_date(ts: object, zone: ZoneInfo) -> date | None:
+    return ts.astimezone(zone).date() if isinstance(ts, datetime) else None
+
+
+async def run_daily_summary(db: AsyncSession, tenant: Tenant, now: datetime) -> dict[str, int]:
+    """For one workspace: move silent requests to 'awaiting', then send one email per owner
+    holding their new non-urgent requests and their reminders. The caller commits.
+
+    Safe to run twice in the same hour: sent rows are no longer queued, reminded rows
+    carry reminded_at, and awaiting rows are no longer open.
+    """
+    from app.services.email import send_owner_summary_email
+
+    zone = ZoneInfo(zone_name(tenant))
+    today = now.astimezone(zone).date()
+    tid: UUID = tenant.id  # type: ignore[assignment]
+    counts = {"emails": 0, "new": 0, "reminders": 0, "awaiting": 0, "failed": 0}
+
+    open_rows = (await db.execute(
+        select(OwnerRequest)
+        .where(OwnerRequest.tenant_id == tid)
+        .where(OwnerRequest.status == 'open')
+        .order_by(OwnerRequest.sent_at)
+        .with_for_update(skip_locked=True)
+    )).scalars().all()
+    reminders: list[OwnerRequest] = []
+    for r in open_rows:
+        clock = URGENT_REMINDER_DAYS if bool(r.urgent) else REMINDER_DAYS
+        reminded = _local_date(r.reminded_at, zone)
+        sent = _local_date(r.sent_at, zone)
+        if reminded is not None:
+            if working_days_between(reminded, today) >= clock:
+                r.status = 'awaiting'  # type: ignore[assignment]
+                r.awaiting_at = now  # type: ignore[assignment]
+                db.add(_audit(r, 'OWNER_AWAITING', f'no answer from {r.owner_name} after the reminder, moved to Awaiting owner'))
+                counts["awaiting"] += 1
+        elif sent is not None and working_days_between(sent, today) >= clock:
+            reminders.append(r)
+
+    queued = (await db.execute(
+        select(OwnerRequest)
+        .where(OwnerRequest.tenant_id == tid)
+        .where(OwnerRequest.status == 'queued')
+        .where(OwnerRequest.urgent.is_(False))
+        .order_by(OwnerRequest.created_at)
+        .with_for_update(skip_locked=True)
+    )).scalars().all()
+
+    groups: dict[str, list[tuple[OwnerRequest, dict[str, str], bool]]] = {}
+    for req, is_reminder in [(q, False) for q in queued] + [(r, True) for r in reminders]:
+        ctx = await _prepare(db, req, tenant, today)
+        if ctx is None:
+            continue
+        groups.setdefault(str(req.owner_email or ''), []).append((req, ctx, is_reminder))
+
+    workspace = str(tenant.name or '')
+    for to, items in groups.items():
+        raws = [secrets.token_urlsafe(32) for _ in items]
+        payload = [
+            {**ctx, "record_type": str(req.record_type), "url": respond_url(raw), "reminder": rem}
+            for (req, ctx, rem), raw in zip(items, raws)
+        ]
+        ok = await asyncio.to_thread(send_owner_summary_email, to=to, workspace=workspace, items=payload, days=LINK_DAYS)
+        for (req, _ctx, rem), raw in zip(items, raws):
+            if not ok:
+                _count_failure(req)
+                counts["failed"] += 1
+                continue
+            _mark_sent(req, raw, rem, now)
+            db.add(_audit(req, 'OWNER_REMINDER_SENT' if rem else 'OWNER_EMAIL_SENT',
+                          f'{"reminder" if rem else "email"} sent to {req.owner_name} in the daily summary'))
+            counts["reminders" if rem else "new"] += 1
+        counts["emails"] += 1 if ok else 0
+    await db.flush()
+    return counts
+
+
+async def team_counts(db: AsyncSession, tenant_id: UUID) -> dict[str, int]:
+    """Requests the risk team has to pick up, by record type (Home count)."""
+    rows = (await db.execute(
+        select(OwnerRequest.record_type, func.count(OwnerRequest.id))
+        .where(OwnerRequest.tenant_id == tenant_id)
+        .where(OwnerRequest.status.in_(TEAM_STATUSES))
+        .group_by(OwnerRequest.record_type)
+    )).all()
+    got = {str(t): int(n) for t, n in rows}
+    return {"risks": got.get('risk', 0), "incidents": got.get('incident', 0)}

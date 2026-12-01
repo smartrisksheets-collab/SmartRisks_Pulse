@@ -25,6 +25,7 @@ from app.schemas.home import (
     HomeAction,
     HomeFocus,
     HomeIncidentRow,
+    HomeOwnerAwaiting,
     HomeResponse,
     HomeRiskRow,
     HomeSetup,
@@ -32,6 +33,7 @@ from app.schemas.home import (
     HomeTile,
     HomeTiles,
 )
+from app.services import owner_loop
 from app.services.account_name import first_name_of
 from app.services.clock import day_part, local_now, zone_name
 from app.services.dashboard import get_dashboard
@@ -363,6 +365,7 @@ async def get_home(
         team=members > 1,
     )
 
+    awaiting = await owner_loop.team_counts(db, tenant_id)
     return HomeResponse(
         first_name=first_name,
         workspace=workspace,
@@ -382,4 +385,8 @@ async def get_home(
         incident_feed=data.incident_feed[:_FEED_LIMIT] if has_incident else [],
         brief=data.unified_brief,
         setup=setup,
+        owner_awaiting=HomeOwnerAwaiting(
+            risks=awaiting["risks"] if has_risk else 0,
+            incidents=awaiting["incidents"] if has_incident else 0,
+        ),
     )

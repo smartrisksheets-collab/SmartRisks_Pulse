@@ -90,3 +90,35 @@ export const OWNER_REVIEW_PILL: Record<OwnerReviewStatus | 'none', { cls: string
   rejected: { cls: 'triage-closed',   label: 'Rejected' },
   none:     { cls: 'triage-merged',   label: 'Recorded' },
 };
+
+// ── Awaiting owner (risk team list) ─────────────────────────────────────────
+
+export type OwnerAwaitingStatus = 'awaiting' | 'unreachable' | 'no_owner';
+
+export interface OwnerAwaitingItem {
+  id: string;
+  record_type: 'risk' | 'incident';
+  record_id: string;
+  title: string;
+  trigger_label: string;
+  owner_name: string;
+  status: OwnerAwaitingStatus;
+  status_label: string;
+  raised_at: string | null;
+  sent_at: string | null;
+  reminded_at: string | null;
+  awaiting_at: string | null;
+}
+
+export const OWNER_AWAITING_PILL: Record<OwnerAwaitingStatus, string> = {
+  awaiting:    'triage-pending',
+  unreachable: 'triage-draft',
+  no_owner:    'triage-closed',
+};
+
+export type OwnerFollowUpTab = 'review' | 'all' | 'awaiting';
+export const OWNER_FOLLOWUP_TABS: { id: OwnerFollowUpTab; label: string }[] = [
+  { id: 'review',   label: 'Needs review' },
+  { id: 'all',      label: 'All answers' },
+  { id: 'awaiting', label: 'Awaiting owner' },
+];

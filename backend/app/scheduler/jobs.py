@@ -49,9 +49,31 @@ async def job_owner_loop_scan() -> None:
             logger.exception("job_owner_loop_scan failed for tenant=%s", tid)
 
 
+async def job_owner_loop_summary() -> None:
+    """Hourly: for each workspace where it is now the 8 AM hour of a working day,
+    move silent requests to the Awaiting owner list and send each owner one summary
+    email (new non-urgent requests and reminders). One transaction per workspace."""
+    from app.services import owner_loop
+    from app.services.clock import local_now
+
+    now = datetime.now(timezone.utc)
+    for tid in await _get_all_tenant_ids():
+        try:
+            async with AsyncSessionLocal() as db:
+                async with db.begin():
+                    tenant = await db.get(Tenant, tid)
+                    if tenant is None or not owner_loop.summary_due(local_now(tenant, now)):
+                        continue
+                    counts = await owner_loop.run_daily_summary(db, tenant, now)
+                    if any(counts.values()):
+                        logger.info("owner_loop_summary | tenant=%s | %s", tid, counts)
+        except Exception:
+            logger.exception("job_owner_loop_summary failed for tenant=%s", tid)
+
+
 async def job_owner_loop_send() -> None:
-    """Every 2 minutes: email queued owner requests, one transaction per request,
-    so one failure never holds back the rest."""
+    """Every 2 minutes: email urgent queued owner requests (High and Critical incidents),
+    one transaction per request, so one failure never holds back the rest."""
     from app.models.owner_request import OwnerRequest
     from app.services import owner_loop
 

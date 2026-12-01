@@ -557,7 +557,9 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             how=(
                 "Choose which events email the owner: a risk escalated or over appetite, an action due in 7 days "
                 "or overdue, an incident assigned, rated high, overdue or closed incomplete. Owner emails are set "
-                "in Taxonomy under Dept/Risk Owner. An owner without an email is flagged to the risk team instead."
+                "in Taxonomy under Dept/Risk Owner. An owner without an email is flagged to the risk team instead. "
+                "High and Critical incidents are emailed at once. Everything else, and reminders, goes in one summary "
+                "email per owner at 8 AM workspace time on working days (Monday to Friday)."
             ),
             where="Settings › Owner Follow-up",
             route="/settings?tab=owner", requires=MANAGE_SETTINGS,
@@ -572,11 +574,15 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
                 "away and listed for information. A proposed action, 'already done', 'resolved' or 'not mine' "
                 "changes nothing until someone here approves it. Approving 'not mine' asks you to choose the new "
                 "owner, who then gets their own email. Rejecting keeps the record as it was. You see risk answers "
-                "if you can manage risks, and incident answers if you can manage incidents."
+                "if you can manage risks, and incident answers if you can manage incidents. With no answer after "
+                "3 working days the owner gets one reminder (1 day for High and Critical incidents); with no answer "
+                "after the same again, the item moves to the Awaiting owner tab, together with items that have no "
+                "owner or no owner email. Close an item there with a note once you have followed it up."
             ),
             where="Sidebar › Owner Follow-up",
             route="/owner-follow-up",
-            keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up"],
+            keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up",
+                      "awaiting owner", "reminder", "no answer"],
             related=["owner-follow-up"],
         ),
         HelpEntry(

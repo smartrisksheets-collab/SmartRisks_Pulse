@@ -16,6 +16,9 @@ One line per decision, newest first. Started November 16, 2026. Decisions before
 - 2026-12-01: Evidence from owners is a link (http or https), not a file upload.
 - 2026-12-01: Changing a record's owner cancels the previous owner's queued email and open link.
 - 2026-12-01: docs/SMARTRISK_V2_CHECKS.md is the build checklist; every bug adds a dated check.
+- 2026-12-01: Owner emails other than High and Critical incidents go in one summary per owner at 8 AM workspace time on working days (user's choice).
+- 2026-12-01: Owner reminder after 3 working days (1 for High and Critical incidents), then the Awaiting owner list after the same again; working days are Monday to Friday, no holidays in v1.
+- 2026-12-01: A reminder carries a new link and the first link stays valid; both close once the owner answers.
 - 2026-12-01: Only Feature 2 of Eddu's brief (owner response loop) is built, in 5 batches; Feature 1 (AI insight approval) is on hold.
 - 2026-12-01: Owner emails live beside the owner names in lookups.risk_owner_emails (migration 078), backfilled from each owner's latest valid risk email. One resolver (services/lookup.resolve_owner_email) decides an owner's email: a valid email on the record wins, else the list's email.
 - 2026-12-01: Owner loop v1 triggers: Escalate and appetite breach are one trigger, Control stale is dropped (no control records), Action due uses the risk's single target_date. Move Resend to Pro ($20/month) before go-live.
@@ -2371,3 +2374,9 @@ Raised by: Owner loop batch 3.
 Options: Apply every owner answer to the record at once, or hold the answers that change the plan, status or owner for the risk team.
 Chosen: Accept the action, acknowledge and progress updates apply at once. Proposed actions, already done, resolved and not mine wait on the Owner Follow-up page until approved; rejecting leaves the record unchanged. Links work once, expire after 14 days, and answer 410 when unavailable. Evidence is a link only. Dates are checked against the workspace's own today.
 Why: An owner outside the team should not close a risk or move ownership alone, while simple confirmations should not create review work. Single-use hashed links limit what a forwarded email can do.
+
+**Decision: Owner reminders and the daily summary (December 1, 2026)**
+Raised by: Owner loop batch 4.
+Options: For combining alerts, send each at once, send the first at once and the rest at 5 PM, or one summary at 8 AM workspace time. For the reminder link, rotate the link (the first stops working), store raw tokens, or keep a second hash.
+Chosen: One summary per owner at 8 AM workspace time on working days, High and Critical incidents at once (user's choice on the decision card). Reminders after 3 working days (1 for High and Critical incidents), then the Awaiting owner list after the same again. The reminder link is new and the first link's hash is kept, so either link works until the owner answers.
+Why: Owners get one predictable email a day as the brief asks, urgent incidents are not delayed, raw tokens are never stored, and an owner who opens the first email late is not turned away.

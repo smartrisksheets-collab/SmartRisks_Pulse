@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 from datetime import date
 from html import escape as _esc
 from urllib.parse import quote as _url_quote
@@ -980,6 +981,69 @@ def send_owner_request_email(
         })
     except Exception:
         logger.warning("send_owner_request_email failed | ref=%s", ref)
+        return False
+    return True
+
+
+def send_owner_summary_email(*, to: str, workspace: str, items: list[dict[str, Any]], days: int) -> bool:
+    """One daily email per owner: each item with its reference, title, why, rating, due date
+    and its own Respond button. Reminders are marked. Same minimal content rule as
+    send_owner_request_email. True when Resend accepted it.
+    """
+    if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL or not to or not items:
+        return False
+    _init()
+    blocks: list[str] = []
+    for it in items:
+        is_risk = it.get('record_type') == 'risk'
+        noun = 'Risk' if is_risk else 'Incident'
+        tag = (
+            '<span style="display:inline-block;background:#fdedd3;color:#7a5217;font-size:11px;'
+            'font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;">Reminder</span>'
+            if it.get('reminder') else ''
+        )
+        meta = ' · '.join(_esc(v) for v in (
+            f"{'Rating' if is_risk else 'Severity'}: {it.get('rating') or 'Not set'}",
+            f"{'Target date' if is_risk else 'Resolve by'}: {it.get('due') or 'Not set'}",
+        ))
+        blocks.append(
+            '<div style="border:1px solid #dde3f0;border-radius:10px;padding:14px 16px;margin:0 0 12px;">'
+            f'<p style="font-size:13px;color:#5a6b8c;margin:0 0 4px;">{noun} {_esc(str(it.get("ref", "")))}{tag}</p>'
+            f'<p style="font-size:14px;color:#1F2854;font-weight:700;margin:0 0 6px;">{_esc(str(it.get("title", "")))}</p>'
+            f'<p style="font-size:13px;color:#334155;margin:0 0 6px;">{_esc(str(it.get("reason", "")))}</p>'
+            f'<p style="font-size:12px;color:#5a6b8c;margin:0 0 10px;">{meta}</p>'
+            f'<a href="{_esc(str(it.get("url", "")))}" style="display:inline-block;background:#01b88e;color:#ffffff;'
+            'padding:9px 20px;border-radius:9px;font-size:13px;font-weight:700;text-decoration:none;">Respond</a>'
+            '</div>'
+        )
+    n = len(items)
+    reminders = sum(1 for it in items if it.get('reminder'))
+    lead = (
+        f'{n} item{"s" if n != 1 else ""} need{"" if n != 1 else "s"} your response'
+        + (f', including {reminders} reminder{"s" if reminders != 1 else ""}' if reminders else '')
+    )
+    body = (
+        '<tr><td style="padding:28px 36px;">'
+        f'<p style="font-size:15px;color:#1F2854;margin:0 0 6px;font-weight:700;">{_esc(lead)}</p>'
+        '<p style="font-size:14px;color:#334155;margin:0 0 16px;">Each answer takes about a minute.</p>'
+        + ''.join(blocks) +
+        f'<p style="font-size:12px;color:#94a3b8;margin:6px 0 0;">Each link works for {days} days and only for its own item.'
+        ' If an earlier email had a link for the same item, that link still works. The full record is behind the link.</p>'
+        '</td></tr>'
+    )
+    first = str(items[0].get('ref', ''))
+    subject = f"[{workspace}] Action needed: {first}" if n == 1 else f"[{workspace}] Action needed: {n} items"
+    if reminders == n:
+        subject = f"[{workspace}] Reminder: " + (first if n == 1 else f"{n} items need your response")
+    try:
+        resend.Emails.send({
+            "from": settings.RESEND_FROM_EMAIL,
+            "to": [to],
+            "subject": subject,
+            "html": _ext_wrap(_esc(workspace), body),
+        })
+    except Exception:
+        logger.warning("send_owner_summary_email failed | items=%d", n)
         return False
     return True
 
