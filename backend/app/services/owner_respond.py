@@ -35,7 +35,8 @@ from app.services import risk as risk_svc
 from app.services.clock import local_now
 from app.services.lookup import clean_owner_email, get_lookups
 from app.services.owner_loop import (
-    TEAM_STATUSES, TRIGGERS, can_email, has_live_request, hash_token, raise_request, record_summary,
+    ANSWERED_ELSEWHERE, TEAM_STATUSES, TRIGGERS, can_email, close_answered_siblings, has_live_request,
+    hash_token, raise_request, record_summary,
 )
 from app.services.incident_status import STAGES, normalise_status
 
@@ -59,6 +60,7 @@ LINK_MESSAGES: dict[str, str] = {
     'invalid': 'This link is not valid. Please ask the risk team for a new one.',
     'used': 'This link has already been used to respond. The risk team has your answer.',
     'expired': 'This link has expired. Please ask the risk team for a new one.',
+    'paused': 'This workspace is not active at the moment. Your link will work again once it is renewed.',
 }
 
 
@@ -189,6 +191,8 @@ async def _by_token(db: AsyncSession, raw: str, lock: bool = False) -> OwnerRequ
         raise LinkUnavailable('invalid')
     if str(req.status) == 'responded':
         raise LinkUnavailable('used')
+    if str(req.status) == 'cancelled' and str(req.review_note or '') == ANSWERED_ELSEWHERE:
+        raise LinkUnavailable('used')  # the owner answered this record through another link
     if str(req.status) not in LIVE_STATUSES:
         raise LinkUnavailable('invalid')
     expires: datetime | None = req.expires_at  # type: ignore[assignment]
@@ -196,7 +200,8 @@ async def _by_token(db: AsyncSession, raw: str, lock: bool = False) -> OwnerRequ
         raise LinkUnavailable('expired')
     tenant = await db.get(Tenant, req.tenant_id)
     if not can_email(tenant, datetime.now(timezone.utc).date()):
-        raise LinkUnavailable('invalid')
+        # Plan ended: paused, not closed. The link works again after renewal (decision 2026-12-01).
+        raise LinkUnavailable('paused')
     return req
 
 
@@ -294,6 +299,7 @@ async def submit(db: AsyncSession, raw: str, body: RespondSubmit) -> RespondResu
         req.responded_at = datetime.now(timezone.utc)  # type: ignore[assignment]
         req.responded_by = actor  # type: ignore[assignment]
         req.review_status = 'pending' if needs_review else None  # type: ignore[assignment]
+        await close_answered_siblings(db, req, actor)
         who = name if not responder_email else f"{name} ({responder_email})"
         db.add(_audit(req, actor, 'OWNER_RESPONSE',
                       f"{label}, answered by {who}" + (", awaiting risk team review" if needs_review else "")))

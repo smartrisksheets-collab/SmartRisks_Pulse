@@ -16,12 +16,12 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 to 3 (owner emails, triggers and send queue, owner response page, migrations 078 to 080) on staging, batch 4 (reminders, daily summary, Awaiting owner list, Home count, migration 081) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 4 (reminders, 8 AM summary, Awaiting owner tab, Home count) works on staging and SQL 081 ran in Supabase, then start batch 5 (bounces, edge cases, click-by-click test script). Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 to 4 (owner emails, triggers and send queue, owner response page, reminders and daily summary, migrations 078 to 081) on staging, batch 5 (Resend bounce webhook, plan-ended pause, migration 082) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 5 on staging (run SQL 082 in Supabase, add the Resend webhook and `RESEND_WEBHOOK_SECRET` on Render), then follow the click-by-click owner loop test script. Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
 
 ---
 
-### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 4 (Owner Emails, Triggers, Responses, Reminders)
+### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 5 (Owner Emails, Triggers, Responses, Reminders, Bounces)
 
 Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.
 
@@ -60,9 +60,21 @@ Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user 
 - Dark-mode title colour fixed on Submissions Inbox, Submission Links and Recycle Bin.
 - Tests: `tests/test_owner_loop_reminders.py` (18); one batch 2 job test now expects the summary path; full suite 354 passed.
 
-**Batches left:** 5 bounces, expired plans, edge cases (one email for an incident and its linked risk), then the click-by-click test script.
+**5. Bounces, plan-ended pause, edge cases (migration 082)**
+- `owner_requests.email_id` (Resend's id for the email that carried it) and new table `owner_email_bounces` (per workspace, RLS on, API roles revoked).
+- Public `POST /api/v1/webhooks/resend` (`routes/webhooks.py`, `services/resend_webhook.py`): Svix signature checked by hand on the raw body (no new package), 5-minute timestamp window, refuses everything while `RESEND_WEBHOOK_SECRET` is blank. Permanent bounces, complaints and suppressed addresses move that address's open and queued requests to Awaiting owner ("Owner has no working email") and block the address. Temporary bounces and other emails are ignored. Idempotent.
+- A blocked address is used again only when it is entered again for an owner on the owner list (`lookup.patch_lookups`).
+- Plan ended: open links show "This workspace is not active at the moment" and reminders and moves to awaiting stop; both pick up after renewal. Queued requests are still closed as blocked_plan.
+- Reminders re-read the owner's current email from the owner list (or go to the risk team if it is gone or blocked).
+- Email senders now return Resend's id instead of True or False. The Awaiting owner tab text mentions bounced emails (`OwnerFollowUp.tsx`).
+- Removed `owner-loop-batch4-reminders.patch` from the repo root.
+- Tests: `tests/test_owner_loop_bounces.py` (10); full suite 364 passed.
+- Batch 5b (follow-up patch): a new high severity incident sends one email (high severity, not also assigned), and an owner's answer closes their other live requests for the same record (`close_answered_siblings`); those links show "already used". 2 more tests, full suite 366 passed.
+- Batch 5c (follow-up patch): Taxonomy save errors are visible from anywhere: owner emails are checked before saving, the bad field is marked, scrolled to and focused, the error shows in the "unsaved changes" banner and as a toast (`LookupEditor.tsx`, `UnsavedBanner.tsx`, `index.css`).
 
-**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql`, `080_owner_responses.sql` and `081_owner_reminders.sql` in Supabase (staging, then production after main deploys).
+**Batches left:** none. Next: the click-by-click test script.
+
+**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql`, `080_owner_responses.sql`, `081_owner_reminders.sql` and `082_owner_bounces.sql` in Supabase (staging, then production after main deploys). In Resend, add a webhook to `<API URL>/api/v1/webhooks/resend` (events: email.bounced, email.complained, email.suppressed) and put its signing secret in `RESEND_WEBHOOK_SECRET` on Render (staging, then production).
 
 ---
 

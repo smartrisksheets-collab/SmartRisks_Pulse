@@ -282,7 +282,7 @@ function AwaitingPanel() {
   return (
     <>
       <p className="sf-help" style={{ margin: '0 0 12px' }}>
-        Items an owner has not answered after the reminder, and items with no owner or no owner email.
+        Items an owner has not answered after the reminder, and items with no owner, no owner email, or an email that bounced.
         Follow them up yourself, then close them here with a note.
       </p>
       {isLoading ? LOADING : isError ? (

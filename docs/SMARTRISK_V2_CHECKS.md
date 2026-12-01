@@ -23,6 +23,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | A4 | For a change over 2 files, a migration or a new endpoint: file status inventory first, and wait for confirmation. |
 | A5 | Confirm the migration head with `alembic heads` on staging before numbering a migration. |
 | A6 | Name the file causing an error and its role before proposing a fix. |
+| A7 | Every gap named in an inventory is confirmed by reading the code path that handles it, not inferred from a grep. |
 
 ## B. Backend
 
@@ -43,6 +44,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | B13 | Audit log row for every change made on someone's behalf, naming who and how (for example "Ada via owner link"). |
 | B14 | New Settings tab, page route or "?" explainer gets a `help_registry` entry (`test_help_coverage` fails otherwise). |
 | B15 | JSONB key order is not stable (Postgres sorts keys by length). Order output by a known list, never by the stored dict. |
+| B16 | A later step of a request (a reminder, a retry) re-reads what may have changed since the first step: the plan, the record, its owner and the owner's current email. A paused state never closes a row for good. |
 
 ## C. Migrations
 
@@ -86,6 +88,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F11 | Forms: labels tied to inputs (`htmlFor`), `maxLength` matching the backend limit, `min` on dates matching the backend rule, error shown with `role="alert"`. |
 | F12 | Never ship mockup sample values. Every element maps to real backend data. |
 | F13 | Text colour on cards and modals uses `var(--accent-text)` or `var(--text)`, never `var(--navy)` or `var(--accent)` (those stay dark navy in dark mode). |
+| F14 | A save that fails says why wherever the user is: a toast, the error in the sticky or top banner beside its Save button, and the bad field marked, scrolled into view and focused. Never only a line at the bottom of the page. |
 
 ## G. Browser check (every new screen or email)
 
@@ -134,6 +137,7 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | S13 | **Supply chain.** New dependencies named with the reason, version pinned, licence checked, and `npm ci` / `pip install` from the lock file. |
 | S14 | **Obvious things.** Debug endpoints, default passwords, test keys, open admin routes, verbose error messages with stack traces: none in production code. |
 | S15 | **New outbound service.** Monthly cost from the provider's pricing page, the free option it replaces, and the key added to the test blank list. |
+| S16 | **Inbound webhooks.** Signature checked on the raw body before parsing, compared in constant time, timestamp within 5 minutes (no replay), a blank secret refuses every call, body size capped, rate limited, idempotent (the same event twice changes nothing). Tested with the provider's published example. |
 
 ---
 
@@ -158,3 +162,8 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-01 | F13 | Dark-mode titles fixed on Submissions Inbox, Submission Links and Recycle Bin (batch 4). Rule added so it does not come back. |
 | 2026-12-01 | D8 | Batch 4 tests: plain parametrised tests placed first made every async teardown fail. |
 | 2026-12-01 | B10 | A reminder needs a link, but only the link's hash is stored. The reminder issues a new link and keeps the first one valid (`prev_token_hash`), instead of storing raw tokens. |
+| 2026-12-01 | B16 | Batch 4: a reminder due while the plan had ended closed the open link for good (`blocked_plan`), and a reminder went to the owner's old email after the owner list changed. Fixed in batch 5. |
+| 2026-12-01 | A7 | The batch 5 inventory said the owner answer page accepted answers after the plan ended. It already refused them (as "invalid"); the grep missed `can_email`. Batch 5 only changed the message to "paused". |
+| 2026-12-01 | C3 | First draft of migration 082 turned RLS on but missed the `REVOKE` block. Caught in self review before delivery. |
+| 2026-12-01 | B10 | Writing the test script found that a new high severity incident sent its owner 2 emails (assigned and high severity), and answering one left the other live, so a reminder asked again. Now one email, and an answer closes the owner's other links for that record (batch 5b). |
+| 2026-12-01 | F14 | Taxonomy: an invalid owner email showed its error only under the bottom Save button, so a user who clicked "Save now" at the top saw nothing happen (user report). Fixed in batch 5c. |

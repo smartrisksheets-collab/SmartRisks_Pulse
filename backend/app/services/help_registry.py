@@ -559,7 +559,10 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
                 "or overdue, an incident assigned, rated high, overdue or closed incomplete. Owner emails are set "
                 "in Taxonomy under Dept/Risk Owner. An owner without an email is flagged to the risk team instead. "
                 "High and Critical incidents are emailed at once. Everything else, and reminders, goes in one summary "
-                "email per owner at 8 AM workspace time on working days (Monday to Friday)."
+                "email per owner at 8 AM workspace time on working days (Monday to Friday). If an owner's email "
+                "bounces or is marked as spam, no more emails go to that address and their items move to the "
+                "Awaiting owner tab; enter a corrected email in Taxonomy to start emailing them again. While the "
+                "workspace plan has ended, links and reminders pause and pick up again after renewal."
             ),
             where="Settings › Owner Follow-up",
             route="/settings?tab=owner", requires=MANAGE_SETTINGS,
@@ -577,12 +580,13 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
                 "if you can manage risks, and incident answers if you can manage incidents. With no answer after "
                 "3 working days the owner gets one reminder (1 day for High and Critical incidents); with no answer "
                 "after the same again, the item moves to the Awaiting owner tab, together with items that have no "
-                "owner or no owner email. Close an item there with a note once you have followed it up."
+                "owner, no owner email, or an email that bounced. Close an item there with a note once you have "
+                "followed it up."
             ),
             where="Sidebar › Owner Follow-up",
             route="/owner-follow-up",
             keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up",
-                      "awaiting owner", "reminder", "no answer"],
+                      "awaiting owner", "reminder", "no answer", "bounced", "bounce"],
             related=["owner-follow-up"],
         ),
         HelpEntry(

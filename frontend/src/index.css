@@ -1823,6 +1823,14 @@ td .triage-draft { margin-left:6px; }
 }
 .tax-chip-del:hover { background: rgba(239,68,68,.25); }
 .tax-add-row { display: flex; gap: 8px; align-items: center; }
+.tax-add-row input.invalid { border-color: #dc2626; }
+.tax-add-row input.invalid:focus { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220,38,38,.12); }
+.tax-field-error { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: #b91c1c; }
+[data-theme="dark"] .tax-field-error,
+[data-theme="auto"] .tax-field-error { color: #fca5a5; }
+.tax-save-msg { margin-top: 10px; font-size: 13px; white-space: pre-line; }
+.tax-save-msg.ok { color: #01b88e; }
+.tax-save-msg.error { color: #ef4444; font-weight: 600; }
 .tax-add-row input {
   flex: 1;
   padding: 8px 10px;
@@ -2654,10 +2662,13 @@ td .triage-draft { margin-left:6px; }
   border-radius: 10px; padding: 12px 16px; margin-bottom: 16px;
 }
 .unsaved-banner-text { font-size: 13px; font-weight: 600; color: #92400e; }
+.unsaved-banner-error { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: #b91c1c; }
 [data-theme="dark"] .unsaved-banner,
 [data-theme="auto"] .unsaved-banner { background: rgba(245,158,11,.08); border-color: rgba(245,158,11,.35); }
 [data-theme="dark"] .unsaved-banner-text,
 [data-theme="auto"] .unsaved-banner-text { color: #fcd34d; }
+[data-theme="dark"] .unsaved-banner-error,
+[data-theme="auto"] .unsaved-banner-error { color: #fca5a5; }
 
 /* ── PIN entry page ─────────────────────────────────────────────── */
 .pin-shell {

@@ -273,9 +273,9 @@ async def test_scan_incident_overdue_once(session: AsyncSession, seed: dict) -> 
 async def test_send_one_opens_with_hashed_token(session: AsyncSession, seed: dict, monkeypatch) -> None:
     sent: list[dict] = []
 
-    def fake_send(**kw: object) -> bool:
+    def fake_send(**kw: object) -> str | None:
         sent.append(kw)
-        return True
+        return "em_test"
 
     monkeypatch.setattr(email_svc, "send_owner_request_email", fake_send)
     tid = await _tenant(session, seed)
@@ -295,7 +295,7 @@ async def test_send_one_opens_with_hashed_token(session: AsyncSession, seed: dic
 
 @pytest.mark.asyncio
 async def test_send_one_failures_deleted_and_expired(session: AsyncSession, seed: dict, monkeypatch) -> None:
-    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: False)
+    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: None)
     tid = await _tenant(session, seed)
     a = await risk_svc.create_risk(session, tid, _risk(), ACTOR)
     req = (await _requests(session, tid))[0]
@@ -304,7 +304,7 @@ async def test_send_one_failures_deleted_and_expired(session: AsyncSession, seed
     assert await svc.send_one(session, req, date.today()) == "unreachable"
     assert req.token_hash is None
 
-    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: True)
+    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: "em_test")
     await risk_svc.create_risk(session, tid, _risk(), ACTOR)
     gone = (await _requests(session, tid))[1]
     await session.execute(update(Risk).where(Risk.tenant_id == tid).where(Risk.id == gone.record_id)
@@ -346,8 +346,8 @@ async def test_settings_endpoints_envelope(client: AsyncClient, owner_headers: d
 @pytest.mark.asyncio
 async def test_jobs_scan_and_send_committed_rows(session: AsyncSession, seed: dict, monkeypatch) -> None:
     from app.scheduler.jobs import job_owner_loop_scan, job_owner_loop_send, job_owner_loop_summary
-    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: True)
-    monkeypatch.setattr(email_svc, "send_owner_summary_email", lambda **kw: True)
+    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: "em_test")
+    monkeypatch.setattr(email_svc, "send_owner_summary_email", lambda **kw: "em_test")
     tid = await _tenant(session, seed)
     await risk_svc.create_risk(session, tid, _risk(likelihood=1, impact=1, target_date=date.today() + timedelta(days=2)), ACTOR)
     await session.commit()

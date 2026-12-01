@@ -81,13 +81,13 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Captures summary and urgent emails instead of sending them."""
     sent: list[dict] = []
 
-    def summary(*, to: str, workspace: str, items: list[dict], days: int) -> bool:
+    def summary(*, to: str, workspace: str, items: list[dict], days: int) -> str | None:
         sent.append({"to": to, "items": items, "kind": "summary"})
-        return True
+        return f"em_{len(sent)}"
 
-    def single(**kw: object) -> bool:
+    def single(**kw: object) -> str | None:
         sent.append({**kw, "kind": "single"})
-        return True
+        return f"em_{len(sent)}"
 
     monkeypatch.setattr(email_svc, "send_owner_summary_email", summary)
     monkeypatch.setattr(email_svc, "send_owner_request_email", single)
@@ -163,7 +163,8 @@ async def test_only_high_severity_incidents_are_urgent(session: AsyncSession, se
     rid = await _risk(session, tid)
     rows = (await session.execute(select(OwnerRequest).where(OwnerRequest.tenant_id == tid))).scalars().all()
     urgent = {(str(r.record_id), str(r.trigger)): bool(r.urgent) for r in rows}
-    assert urgent[(str(hi.id), "incident_assigned")] and urgent[(str(hi.id), "incident_high_severity")]
+    # A new high severity incident asks once (batch 5): high severity, not also "assigned".
+    assert urgent[(str(hi.id), "incident_high_severity")] and (str(hi.id), "incident_assigned") not in urgent
     assert not urgent[(str(lo.id), "incident_assigned")] and not urgent[(rid, "risk_escalated")]
     ids = set(await svc.queued_ids(session, limit=10_000))
     mine = {uuid.UUID(str(r.id)) for r in rows}
@@ -200,7 +201,7 @@ async def test_summary_combines_one_owners_items_and_runs_once(
 
 @pytest.mark.asyncio
 async def test_summary_failure_counts_then_gives_up(session: AsyncSession, seed: dict, monkeypatch) -> None:
-    monkeypatch.setattr(email_svc, "send_owner_summary_email", lambda **kw: False)
+    monkeypatch.setattr(email_svc, "send_owner_summary_email", lambda **kw: None)
     t = await _tenant(session, seed)
     tid: uuid.UUID = t.id  # type: ignore[assignment]
     rid = await _risk(session, tid)

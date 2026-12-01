@@ -925,6 +925,12 @@ def send_escalation_alert(
     return True
 
 
+def _email_id(sent: object) -> str:
+    """Resend's id for an accepted email, so a later bounce report can find it."""
+    got = sent.get("id") if isinstance(sent, dict) else None
+    return str(got) if got else ''
+
+
 def send_owner_request_email(
     *,
     to: str,
@@ -938,14 +944,14 @@ def send_owner_request_email(
     due: str,
     ask: str,
     reason: str,
-) -> bool:
+) -> str | None:
     """Owner follow-up email: reference, title, why, rating, due date and one Respond button.
 
     No description, notes or figures, because the owner may be outside the organisation.
-    True when Resend accepted it.
+    Returns Resend's email id ('' if Resend gave none) when accepted, None when not sent.
     """
     if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL or not to:
-        return False
+        return None
     _init()
     noun = 'risk' if record_type == 'risk' else 'incident'
     rating_label = 'Rating' if record_type == 'risk' else 'Severity'
@@ -973,7 +979,7 @@ def send_owner_request_email(
         '</td></tr>'
     )
     try:
-        resend.Emails.send({
+        sent = resend.Emails.send({
             "from": settings.RESEND_FROM_EMAIL,
             "to": [to],
             "subject": f"[{workspace}] Action needed: {ref}",
@@ -981,17 +987,17 @@ def send_owner_request_email(
         })
     except Exception:
         logger.warning("send_owner_request_email failed | ref=%s", ref)
-        return False
-    return True
+        return None
+    return _email_id(sent)
 
 
-def send_owner_summary_email(*, to: str, workspace: str, items: list[dict[str, Any]], days: int) -> bool:
+def send_owner_summary_email(*, to: str, workspace: str, items: list[dict[str, Any]], days: int) -> str | None:
     """One daily email per owner: each item with its reference, title, why, rating, due date
     and its own Respond button. Reminders are marked. Same minimal content rule as
-    send_owner_request_email. True when Resend accepted it.
+    send_owner_request_email. Returns Resend's email id ('' if none given), None when not sent.
     """
     if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL or not to or not items:
-        return False
+        return None
     _init()
     blocks: list[str] = []
     for it in items:
@@ -1036,7 +1042,7 @@ def send_owner_summary_email(*, to: str, workspace: str, items: list[dict[str, A
     if reminders == n:
         subject = f"[{workspace}] Reminder: " + (first if n == 1 else f"{n} items need your response")
     try:
-        resend.Emails.send({
+        sent = resend.Emails.send({
             "from": settings.RESEND_FROM_EMAIL,
             "to": [to],
             "subject": subject,
@@ -1044,8 +1050,8 @@ def send_owner_summary_email(*, to: str, workspace: str, items: list[dict[str, A
         })
     except Exception:
         logger.warning("send_owner_summary_email failed | items=%d", n)
-        return False
-    return True
+        return None
+    return _email_id(sent)
 
 
 async def send_brief_email(

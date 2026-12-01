@@ -4,12 +4,13 @@ import uuid
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
-from sqlalchemy import func, select, update as sa_update
+from sqlalchemy import delete as sa_delete, func, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationError
 from app.models.incident import Incident
 from app.models.lookup import Lookup
+from app.models.owner_request import OwnerEmailBounce
 from app.models.risk import Risk
 from app.schemas.lookup import LookupResponse, LookupPatch
 
@@ -323,8 +324,19 @@ async def patch_lookups(
     row.incident_category_map = _clean_map(map_source, final_inc, final_risk)  # type: ignore[assignment]
 
     # A patch replaces the whole email map; without one, emails of removed owners drop off.
+    old_emails = _clean_emails(row.risk_owner_emails, final_owners)
     emails_source = emails_clean if emails_clean is not None else row.risk_owner_emails
-    row.risk_owner_emails = _clean_emails(emails_source, final_owners)  # type: ignore[assignment]
+    new_emails = _clean_emails(emails_source, final_owners)
+    row.risk_owner_emails = new_emails  # type: ignore[assignment]
+
+    # An address entered again for an owner gets another chance after a bounce report.
+    entered = sorted({e for name, e in new_emails.items() if old_emails.get(name) != e})
+    if entered:
+        await db.execute(
+            sa_delete(OwnerEmailBounce)
+            .where(OwnerEmailBounce.tenant_id == tenant_id)
+            .where(OwnerEmailBounce.email.in_(entered))
+        )
 
     await db.flush()
     await db.refresh(row)

@@ -164,8 +164,9 @@ async def test_ended_plan_or_deleted_record_hides_link(session: AsyncSession, se
     tid2 = await _tenant(session, seed)
     raw2, _, _ = await _open(session, tid2)
     await session.execute(text("UPDATE tenants SET plan = 'EXPIRED' WHERE id = :t"), {"t": str(tid2)})
-    with pytest.raises(svc.LinkUnavailable):
+    with pytest.raises(svc.LinkUnavailable) as e:
         await svc.get_view(session, raw2)
+    assert e.value.state == "paused"  # works again after renewal (decision 2026-12-01)
 
 
 @pytest.mark.asyncio
@@ -413,7 +414,7 @@ async def test_review_permissions_and_tenant_isolation(session: AsyncSession, se
 
 @pytest.mark.asyncio
 async def test_send_cancels_when_owner_changed(session: AsyncSession, seed: dict, monkeypatch) -> None:
-    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: True)
+    monkeypatch.setattr(email_svc, "send_owner_request_email", lambda **kw: "em_test")
     tid = await _tenant(session, seed)
     inc = await inc_svc.create_incident(session, tid, IncidentCreate(  # type: ignore[call-arg]
         description="Card terminal offline at the branch", category="Compliance",

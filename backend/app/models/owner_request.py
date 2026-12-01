@@ -27,6 +27,7 @@ class OwnerRequest(Base):
     token_hash    = Column(Text, unique=True)
     prev_token_hash = Column(Text, unique=True)   # first link, still valid after a reminder (081)
     urgent        = Column(Boolean, nullable=False, server_default="false")  # sent at once, 1-day clock (081)
+    email_id      = Column(Text)   # Resend id of the email that carried it, for bounce reports (082)
     expires_at    = Column(DateTime(timezone=True))
     send_attempts = Column(Integer, nullable=False, server_default="0")
     sent_at       = Column(DateTime(timezone=True))
@@ -55,3 +56,18 @@ class OwnerLoopSettings(Base):
     triggers   = Column(JSONB, nullable=False, server_default="{}")
     updated_by = Column(Text)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class OwnerEmailBounce(Base):
+    """An owner address Resend reported as bounced, complained or suppressed (migration 082).
+    No owner emails go to it until it is entered again on the owner list."""
+    __tablename__ = "owner_email_bounces"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_owner_email_bounces"),)
+
+    id         = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id  = Column(PG_UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    email      = Column(Text, nullable=False)
+    reason     = Column(Text, nullable=False)
+    detail     = Column(Text)
+    email_id   = Column(Text)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

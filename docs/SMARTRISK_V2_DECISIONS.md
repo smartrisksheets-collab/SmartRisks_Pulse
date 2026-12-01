@@ -8,6 +8,10 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-01: One answer per record and owner: a new high severity incident raises only the high severity request, and an answer closes the owner's other live requests for that record.
+- 2026-12-01: When a workspace plan ends, owner links and reminders pause and pick up again after renewal (user's choice); queued requests are still not emailed.
+- 2026-12-01: Resend bounces, complaints and suppressed addresses reach a signed webhook (POST /api/v1/webhooks/resend). The address is blocked per workspace until entered again on the owner list, and its requests move to Awaiting owner.
+- 2026-12-01: The Resend webhook signature is checked by hand (Svix rules) instead of adding the svix package or upgrading resend.
 - 2026-12-01: Owner requests are queued in owner_requests (migration 079) and emailed by a 2-minute scheduler job, so a rolled-back save never sends. One row per record, trigger and event; escalation and high severity also cool down for 7 days. Only a SHA-256 hash of the 14-day link token is stored.
 - 2026-12-01: Bulk risk import never fires owner triggers. An owner who made the change gets no email (logged only). No owner, no email, or an ended plan is recorded as no_owner, unreachable or blocked_plan.
 - 2026-12-01: Owner follow-up switches live in owner_loop_settings per workspace, in a new Settings tab, saved per switch (manage_settings).
@@ -2380,3 +2384,9 @@ Raised by: Owner loop batch 4.
 Options: For combining alerts, send each at once, send the first at once and the rest at 5 PM, or one summary at 8 AM workspace time. For the reminder link, rotate the link (the first stops working), store raw tokens, or keep a second hash.
 Chosen: One summary per owner at 8 AM workspace time on working days, High and Critical incidents at once (user's choice on the decision card). Reminders after 3 working days (1 for High and Critical incidents), then the Awaiting owner list after the same again. The reminder link is new and the first link's hash is kept, so either link works until the owner answers.
 Why: Owners get one predictable email a day as the brief asks, urgent incidents are not delayed, raw tokens are never stored, and an owner who opens the first email late is not turned away.
+
+**Decision: Owner email bounces and the plan-ended pause (December 1, 2026)**
+Raised by: Owner loop batch 5.
+Options: For bounces, poll Resend for each email's status, or receive Resend's webhook. For checking the webhook, add the `svix` package, upgrade `resend` to a version with a helper, or check the signature by hand. For an ended plan, pause links and reminders until renewal, or keep accepting answers that nobody can see.
+Chosen: Resend's webhook, signature checked by hand (HMAC-SHA256 over id, timestamp and raw body, 5-minute window, constant-time compare), tested against Svix's published example. A permanent bounce, a complaint or a suppressed address blocks that address in that workspace, and its open and queued requests move to Awaiting owner. Entering the address again on the owner list unblocks it. Plan ended: pause until renewal (user's choice on the decision card).
+Why: The webhook is free on Resend's plan and reports within seconds, polling would spend the shared 100-a-day API budget. The check is about 20 lines with no new dependency to pin or audit. Pausing matches the rule that an ended workspace is locked, so no answer sits unseen.
