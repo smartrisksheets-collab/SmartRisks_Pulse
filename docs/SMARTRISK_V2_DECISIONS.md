@@ -8,6 +8,8 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-02: Every AI system prompt is built by services/settings.ai_system: base rules, the workspace currency (never $ or a conversion), then the workspace policy.
+- 2026-12-02: "Owner Follow-up" is shown as "Follow-ups" (sidebar, page, help); the route and the Settings tab name stay (user's choice).
 - 2026-12-01: A settings manager can add an owner's email from an Awaiting owner item (user's choice: settings managers only). It saves to the owner list, clears a bounce for that address and a different email typed on the owner's affected risks, and queues all of that owner's unreachable items again.
 - 2026-12-01: An owner answer waiting for review shows on the risk or incident side panel (answer, reason, suggested owner, Review link); a suggested owner on the owner list is picked in advance in the review window.
 - 2026-12-01: The risk team learns of owner answers in the app, not by email: a bell in the top bar (new since each user last opened it), a count on Owner Follow-up and a Home line for answers waiting for review (user's choice).
@@ -2399,3 +2401,15 @@ Raised by: Owner loop batch 6 (user question: "after a risk owner responds, what
 Options: An email to the risk team for each answer, a bell in the app, or both.
 Chosen: In the app only (user's choice on the decision card). A bell in the top bar shows answers that arrived since that user last opened it (stored per user in `notification_prefs.owner_answers_seen_at`, migration 083; a user who never opened it sees the last 14 days as new). Owner Follow-up in the sidebar shows how many answers wait for review, and Home shows the same as a line. Each person sees only the record types they may manage. The bell checks again every minute while the page is open.
 Why: Answers that need a decision are already listed in the app, and a per-answer email would add noise to the shared 100-a-day Resend budget. A per-user seen time means one person opening the bell does not hide new answers from colleagues.
+
+**Decision: AI uses the workspace currency (December 2, 2026)**
+Raised by: Partner feedback (incident AI analysis showed $ in a naira workspace).
+Options: Format money in each AI prompt's facts, or give every prompt one currency rule from the workspace setting.
+Chosen: One helper, `services/settings.ai_system`, adds the workspace currency rule and the workspace policy to every AI system prompt. The executive insight now also gets the workspace policy.
+Why: One place means a new AI surface cannot forget the currency, and the model is told never to use $ or convert.
+
+**Decision: Rename Owner Follow-up to Follow-ups (December 2, 2026)**
+Raised by: Partner feedback; the user confirmed it is a rename only.
+Options: Rename the label only, or also the route and Settings tab.
+Chosen: Sidebar label, page title and help entry only. The `/owner-follow-up` route stays so links in emails and the bell keep working; the Settings tab still reads Owner Follow-up because it configures owner emails.
+Why: A label change carries no risk to existing links.

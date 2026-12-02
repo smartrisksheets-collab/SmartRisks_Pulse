@@ -89,6 +89,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F12 | Never ship mockup sample values. Every element maps to real backend data. |
 | F13 | Text colour on cards and modals uses `var(--accent-text)` or `var(--text)`, never `var(--navy)` or `var(--accent)` (those stay dark navy in dark mode). |
 | F14 | A save that fails says why wherever the user is: a toast, the error in the sticky or top banner beside its Save button, and the bad field marked, scrolled into view and focused. Never only a line at the bottom of the page. |
+| F16 | After an action saves data the page already shows (AI generate, approve, edit), invalidate the queries that feed it, so reopening a panel never shows a stale cached copy. |
 | F15 | A count shown in more than one place (bell, sidebar, Home) comes from one backend query, and every action that changes it (approve, reject, mark seen) refreshes all of them. |
 
 ## G. Browser check (every new screen or email)
@@ -172,3 +173,5 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-01 | F12 | An owner's "Not mine" answer and suggested owner were only on Owner Follow-up; the incident panel showed nothing, so the user thought it was lost (user report). Any answer that waits on a record now shows on that record's panel. Fixed in batch 6b. |
 | 2026-12-01 | F14 | An Awaiting owner item said "Owner has no working email" but offered no way to fix it there; the user had to leave for Settings, Taxonomy (user report). A status that names a missing value now offers to fill it in where it is shown. Fixed in batch 6c. |
 | 2026-12-01 | F15 | The top bar (z-index 5) tied with sticky table headers (z-index 5), so the bell list and other top bar menus opened under a table header (user report). The top bar now sits at 30, above sticky content and below modals (50) and panels. Any new sticky or layered element checks its z-index against the top bar. |
+| 2026-12-02 | F16 | Incident AI analysis was saved but vanished on reopen: the panel read a cached list row and context without it (partner report). |
+| 2026-12-02 | B5 | AI prompts never named the workspace currency, so the model wrote $ in a naira workspace (partner report). One prompt builder now adds it. |

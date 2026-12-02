@@ -28,7 +28,7 @@ const NAV: NavItem[] = [
   { label: 'Risk Register',  path: '/risks',       Icon: FileText        },
   { label: 'Incidents',      path: '/incidents',   Icon: ShieldAlert     },
   { label: 'Report Builder', path: '/reports',     Icon: BarChart2       },
-  { label: 'Owner Follow-up', path: '/owner-follow-up', Icon: MailCheck },
+  { label: 'Follow-ups', path: '/owner-follow-up', Icon: MailCheck },
   { label: 'Frameworks',     path: '/frameworks',  Icon: Grid2X2         },
   { label: 'Users',          path: '/users',       Icon: Users           },
   { label: 'Audit Log',      path: '/audit',       Icon: ClipboardList   },

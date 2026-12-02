@@ -1502,6 +1502,15 @@ td .triage-draft { margin-left:6px; }
   overflow-y: auto;
 }
 
+/* Follow-ups review modal: wide and short. Details on the left, the review form on the right. */
+.modal-review { max-height: min(640px, calc(100vh - 48px)); }
+.modal-review-grid { display: grid; gap: 20px; }
+.modal-review-grid > .sub-action-panel { margin-top: 0; }
+@media (min-width: 760px) {
+  .modal-review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .modal-review-grid > .sub-action-panel { padding-top: 0; padding-left: 20px; border-top: 0; border-left: 1px solid var(--line); }
+}
+
 .x {
   border: 1px solid var(--line); background: #fff;
   width: 36px; height: 36px; border-radius: 12px;

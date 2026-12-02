@@ -22,7 +22,7 @@ from app.models.dashboard_brief import DashboardBrief
 from app.schemas.dashboard import UnifiedBriefResponse
 from app.services.brief_facts import brief_facts, facts_hash
 from app.services.dashboard import get_dashboard
-from app.services.settings import get_ai_config
+from app.services.settings import ai_system, get_ai_config
 from app.core.exceptions import ValidationError, ServerError
 
 logger = logging.getLogger(__name__)
@@ -79,9 +79,7 @@ async def generate_unified_brief(
     facts = brief_facts(data)
     fingerprint = facts_hash(facts)
 
-    system = _SYSTEM
-    if ai_cfg.get("policy"):
-        system = f"{system}\n\nWorkspace Policy:\n{ai_cfg['policy']}"
+    system = ai_system(_SYSTEM, ai_cfg)
 
     client = get_client()
     try:

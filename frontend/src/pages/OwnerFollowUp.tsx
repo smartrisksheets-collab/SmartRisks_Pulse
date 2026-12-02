@@ -60,7 +60,7 @@ function ReviewModal({ item, onClose }: { item: OwnerResponseItem; onClose: () =
 
   return (
     <div className="modal-backdrop show">
-      <div className="modal modal-tall" style={{ maxWidth: 600 }} role="dialog" aria-modal="true" aria-labelledby="ofu-title">
+      <div className="modal modal-tall modal-review" role="dialog" aria-modal="true" aria-labelledby="ofu-title">
         <div className="modal-hd">
           <div>
             <h2 className="modal-title" id="ofu-title">{item.record_id}</h2>
@@ -72,42 +72,44 @@ function ReviewModal({ item, onClose }: { item: OwnerResponseItem; onClose: () =
             </svg>
           </button>
         </div>
-        <div className="modal-bd">
-          <div className="sub-pills">
-            <ReviewPill item={item} />
-            <span className={`status-pill ${item.record_type === 'incident' ? 'triage-rerouted' : 'triage-pending'}`}>
-              {item.record_type === 'incident' ? 'Incident' : 'Risk'}
-            </span>
-          </div>
-          <div className="sub-meta">
-            <span className="sub-meta-email">{item.responder_name}</span>
-            {item.responder_email && <><span>·</span><span>{item.responder_email}</span></>}
-            <span>·</span>
-            <span>{formatDate(item.responded_at)}</span>
-          </div>
-          <div className="sub-field">
-            <span className="sub-label">Asked because</span>
-            <div className="sub-value">{item.trigger_label} (owner on the record: {item.owner_name})</div>
-          </div>
-          <div className="sub-field">
-            <span className="sub-label">Answer</span>
-            <div className="sub-value">{item.answer_label}</div>
-          </div>
-          {Object.entries(item.details).map(([label, value]) => (
-            <div className="sub-field" key={label}>
-              <span className="sub-label">{label}</span>
-              <div className="sub-value" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{value}</div>
+        <div className={`modal-bd${pending ? ' modal-review-grid' : ''}`}>
+          <div>
+            <div className="sub-pills">
+              <ReviewPill item={item} />
+              <span className={`status-pill ${item.record_type === 'incident' ? 'triage-rerouted' : 'triage-pending'}`}>
+                {item.record_type === 'incident' ? 'Incident' : 'Risk'}
+              </span>
             </div>
-          ))}
-          {!pending && item.review_status && (
+            <div className="sub-meta">
+              <span className="sub-meta-email">{item.responder_name}</span>
+              {item.responder_email && <><span>·</span><span>{item.responder_email}</span></>}
+              <span>·</span>
+              <span>{formatDate(item.responded_at)}</span>
+            </div>
             <div className="sub-field">
-              <span className="sub-label">Review</span>
-              <div className="sub-value">
-                {OWNER_REVIEW_PILL[item.review_status].label} by {item.reviewed_by ?? 'unknown'} on {formatDate(item.reviewed_at)}
-                {item.review_note ? `. ${item.review_note}` : ''}
-              </div>
+              <span className="sub-label">Asked because</span>
+              <div className="sub-value">{item.trigger_label} (owner on the record: {item.owner_name})</div>
             </div>
-          )}
+            <div className="sub-field">
+              <span className="sub-label">Answer</span>
+              <div className="sub-value">{item.answer_label}</div>
+            </div>
+            {Object.entries(item.details).map(([label, value]) => (
+              <div className="sub-field" key={label}>
+                <span className="sub-label">{label}</span>
+                <div className="sub-value" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{value}</div>
+              </div>
+            ))}
+            {!pending && item.review_status && (
+              <div className="sub-field">
+                <span className="sub-label">Review</span>
+                <div className="sub-value">
+                  {OWNER_REVIEW_PILL[item.review_status].label} by {item.reviewed_by ?? 'unknown'} on {formatDate(item.reviewed_at)}
+                  {item.review_note ? `. ${item.review_note}` : ''}
+                </div>
+              </div>
+            )}
+          </div>
           {pending && (
             <div className="sub-action-panel">
               <div className="sub-action-title">Your review</div>
@@ -432,7 +434,7 @@ export default function OwnerFollowUp() {
     <div>
       <div className="card">
         <div className="card-title" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <span style={{ fontWeight: 800 }}>Owner Follow-up</span>
+          <span style={{ fontWeight: 800 }}>Follow-ups</span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="tablist">
             {OWNER_FOLLOWUP_TABS.map(t => (
               <button key={t.id} role="tab" aria-selected={tab === t.id}

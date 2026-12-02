@@ -16,7 +16,7 @@ from app.core.exceptions import ResourceNotFoundError, ServerError, ValidationEr
 from app.models.risk import Risk
 from app.models.audit_log import AuditLog
 from app.schemas.risk import AIInsightRequest, AIInsightResponse
-from app.services.settings import get_ai_config
+from app.services.settings import ai_system, get_ai_config
 from app.services.matrix_config import get_config as get_matrix_config
 from app.schemas.matrix_config import MatrixConfigResponse
 from app.services.risk_status import ai_status, ce_label
@@ -39,12 +39,6 @@ _BASE_SYSTEM = (
     'You are SmartRisk AI. Write a single corrective action insight for a risk '
     'register entry. Plain text only. No markdown, no bullets, no headings.'
 )
-
-
-def _build_system(policy: str) -> str:
-    if policy:
-        return f'{_BASE_SYSTEM}\n\nWorkspace Policy:\n{policy}'
-    return _BASE_SYSTEM
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -154,7 +148,7 @@ async def generate_insights(
 
     model      = ai_cfg['model']
     confidence = payload.confidence or ai_cfg['confidence']
-    system     = _build_system(ai_cfg['policy'])
+    system     = ai_system(_BASE_SYSTEM, ai_cfg)
     matrix     = await get_matrix_config(db, tenant_id)
 
     # Step 1: fetch target risks

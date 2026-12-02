@@ -16,8 +16,24 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 to 4 (owner emails, triggers and send queue, owner response page, reminders and daily summary, migrations 078 to 081) on staging, batch 5 (Resend bounce webhook, plan-ended pause, migration 082) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: confirm batch 5 on staging (run SQL 082 in Supabase, add the Resend webhook and `RESEND_WEBHOOK_SECRET` on Render), then follow the click-by-click owner loop test script. Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+**Status:** Session 36, December 2, 2026: partner feedback polish (Follow-ups rename, wider and shorter review window, AI uses the workspace currency, incident AI analysis stays after closing the panel) pushed to staging, no migration. Previous: Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 to 4 (owner emails, triggers and send queue, owner response page, reminders and daily summary, migrations 078 to 081) on staging, batch 5 (Resend bounce webhook, plan-ended pause, migration 082) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Session 36 fixes on staging (Follow-ups label, review window, a ₦ figure in a new incident AI analysis, analysis still shown after closing and reopening the panel), then send the partner the transactional email list (Session 36 incomplete). Earlier: confirm batch 5 on staging (run SQL 082 in Supabase, add the Resend webhook and `RESEND_WEBHOOK_SECRET` on Render), then follow the click-by-click owner loop test script. Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+
+---
+
+### Session 36: December 2, 2026, Partner Feedback Polish (Follow-ups, Review Window, AI Currency, AI Analysis on Reopen)
+
+Built on staging a424212 from the partner's WhatsApp feedback. Pushed to staging at the user's request. No migration.
+
+**Completed:**
+- Sidebar, page title and help entry: "Owner Follow-up" renamed "Follow-ups" (route `/owner-follow-up` unchanged so emailed and bookmarked links keep working). The Settings tab keeps its name.
+- Follow-ups review window: full modal width (920px) and at most 640px tall; details on the left, the review form on the right from 760px wide, one column on phones. New classes `.modal-review`, `.modal-review-grid` in `index.css`.
+- AI currency: `services/settings.get_ai_config` now returns the workspace `currency` (`tenants.currency_symbol`, default ₦), and `services/settings.ai_system()` builds every AI system prompt (base rules, then the currency rule, then the workspace policy). Used by `ai_incident`, `ai_incident_page`, `ai_unified`, `ai_risk`, `ai_report` and `ai_executive` (which now also gets the workspace policy).
+- Incident AI analysis on reopen: the analysis was already saved on the incident (`ai_impact`, `ai_actions`), but the panel kept a cached copy without it. `IncidentPanel.tsx` now refreshes the incident queries after generating.
+- Tests: `tests/test_ai_currency.py` (5); full suite 385 passed before the new file.
+
+**Incomplete:**
+- List of every transactional email (trigger, recipient, subject, template) with rendered previews for the partner's redesign.
 
 ---
 
@@ -111,68 +127,6 @@ Built on staging 1ced9b7 from partner Eddu's note "Analytics score cards: Health
 1. Check Analytics, Overview on staging: the cap line, "adds N" per part, the "Parts add up to" line, the renamed Pressure rows, the backlog split and the few-incidents note (steps 1 to 4 in `fixes/analytics-score-cards-labels.md`).
 2. Check the wider wizard panel at 1280px and 1024px.
 3. Run `backend/alembic/versions/sql/077_user_limit_5.sql` in the Supabase SQL editor, then check a new workspace shows `/5` on Users and Invite disables at 5 active users.
-
----
-
-### Session 33: November 27, 2026, Onboarding Redesign (Setup Status, 3-Step Wizard, Profile, Join by Domain, Suggested Appetite)
-
-Built on staging 7d97d38 from partner Eddu's onboarding pack (7 screens and build notes). Delivered as 7 patches in `fixes/`, applied in this order. Claude did not commit or push.
-
-1. `onboarding-batch1-setup-status.patch`
-2. `onboarding-batch2-names-appetite-audit.patch`
-3. `onboarding-batch3-wizard-draft.patch`
-4. `onboarding-batch3-fix-rls-sectors.patch`
-5. `onboarding-batch4-profile-photo.patch`
-6. `onboarding-batch5-join-by-domain.patch`
-7. `onboarding-batch6-suggested-appetite.patch`
-
-**Completed:**
-
-**1. Setup status (batch 1)**
-- `home.build_setup` returns the steps, done count and one percent for the whole workspace. The frontend no longer works it out (`setupProgress` removed from `links.ts`).
-- Steps: workspace, matrix (done once non-blank categories are saved), appetite, first risk, first incident, team. Admin-only steps show to others with an admin note.
-- A "Setup status" pill in the top bar opens `SetupStatusPanel`. `GetStartedDrawer` is deleted. New Ready screen at `/workspaces/ready`.
-
-**2. First and last name, appetite audit (batch 2)**
-- Migration 072: `accounts.first_name` and `last_name`, backfilled from `name` (split at the first space). `name` is kept and still written.
-- `services/account_name.py` is the only place names are written. Sign-up takes first and last name (last name required) and still accepts the old single `name`. Google uses given and family name.
-- Home greets by `first_name`. Appetite set, change and delete write Audit Log rows (module Settings).
-
-**3. 3-step setup wizard with a server draft (batch 3 and its fix)**
-- Migration 073: `onboarding_drafts`, one row per account (step 1 to 3, answers as JSON). Each step saves, so setup resumes on any device. Drafts untouched for 30 days are purged by the daily clean-up. `Finance` workspaces moved to `Other Financial Services`.
-- Migration 074: RLS on `onboarding_drafts`, no access for `anon` and `authenticated` (073 had missed it).
-- Endpoints: `GET /onboarding/options`, `GET` and `PUT /onboarding/draft`, `POST /onboarding/finish`, signed-in account only. Finish creates the workspace, categories (replacing the defaults) and thresholds in one transaction, then deletes the draft. A second Finish gets 404.
-- One sector list of 10 in `services/onboarding.py`, used by the wizard and Settings (Industry is now Sector). Healthcare removed. A legacy value stays selectable in Settings.
-- `create_workspace` moved into the service, so `POST /workspaces` and Finish check the workspace limit in one place.
-
-**4. My profile and photo (batch 4)**
-- Migration 075: `accounts.avatar_url`. `GET` and `PATCH /me`, `POST` and `DELETE /me/photo`.
-- Photos go in the `workspace-logos` bucket under `avatars/<account id>/` through the shared `upload_image`. The weekly orphan sweep now also keeps files an account points at.
-- The top bar, sidebar, Users page and Home hero show the photo, else initials from first and last name. The menu gains My profile. Settings shows in the menu only with `manage_settings`.
-- The Risk Brief greets the reader by their saved first name.
-
-**5. Join by email domain (batch 5)**
-- Migration 076: `tenants.join_domain` and `join_requests` (RLS locked down).
-- An Admin (`manage_settings`) switches it on in Users. It always uses the Admin's own sign-in domain, and personal email domains are refused. Off by default.
-- Newcomers with that domain see the workspace on setup step 1 and ask to join. The Admin approves as Analyst or Manager (never Admin, user limit applies) or declines. All steps are audited.
-- 18 unused wizard CSS classes removed.
-
-**6. SmartRisk suggested appetite (batch 6)**
-- `SECTOR_SUGGESTIONS` (10 sectors, from Eddu's "SmartRisk suggested appetite thresholds by sector", November 2026). Picking a sector pre-fills its categories, and step 3 starts each one at its suggested threshold. Categories the user adds start at 13.
-- "SmartRisk suggested" banner, per-row hint and Reset to suggested. The guide PDF is served from `frontend/public/docs/` and linked in setup and in Settings, Risk Appetite.
-
-**Migrations:** 072 to 076, hand-written SQL with down files. Alembic head is now 076. Each must run in Supabase before the backend deploys.
-
-**Files changed this session:** see the File tables in each `fixes/onboarding-batch*.md`.
-
-**Checks (sandbox, fresh checkout of 7d97d38 with all 7 patches):** 278 pytest pass on PostgreSQL 16, ruff 0.8.0 clean, tsc, lint (0 errors) and build pass. Each migration upgraded, downgraded and upgraded again, and its SQL ran twice. Browser runs passed for sign-up, the wizard (with resume after reload), Ready at 50%, My profile, join by domain (ask, approve, open), and suggested appetite.
-
-**Incomplete (first tasks next session):**
-1. Run SQL 072 to 076 in Supabase (staging, then production) before each backend deploy, and run the checks in each notes file.
-2. Test what the sandbox could not: logo and photo upload to Supabase storage, Google sign-in with given and family name, and a real Risk Brief email.
-3. Join requests send no emails yet (Admin on a new request, newcomer on approval). Add them.
-4. Category notes under each appetite row (mock 04) need text from Eddu for the Technology, Government and Energy categories.
-5. Sign-up does not verify email ownership. Join by domain relies on Admin approval for now.
 
 ---
 

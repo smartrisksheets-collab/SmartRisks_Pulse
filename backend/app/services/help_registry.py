@@ -570,7 +570,7 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             related=["owner-responses"],
         ),
         HelpEntry(
-            id="owner-responses", group="Risk register", title="Owner Follow-up", kind="page",
+            id="owner-responses", group="Risk register", title="Follow-ups", kind="page",
             what="Answers that risk and incident owners sent back through their emailed response link.",
             how=(
                 "Simple answers (accept the action, acknowledge, progress update) are saved to the record straight "
@@ -585,7 +585,7 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
                 "owner's email in that item's window: it is saved on the owner list, and all of that owner's items "
                 "are sent again (urgent incidents within minutes, the rest in the next 8 AM summary)."
             ),
-            where="Sidebar › Owner Follow-up",
+            where="Sidebar › Follow-ups",
             route="/owner-follow-up",
             keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up",
                       "awaiting owner", "reminder", "no answer", "bounced", "bounce"],
@@ -597,7 +597,7 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             how=(
                 "The red number counts owner answers since you last opened the bell. Open it to see the newest 20; "
                 "the number then clears. Answers tagged Needs review wait for someone to approve or reject them; "
-                "click one to open it on Owner Follow-up. The Owner Follow-up menu item shows how many answers "
+                "click one to open it on Follow-ups. The Follow-ups menu item shows how many answers "
                 "still need review, and Home shows the same. You see risk answers if you can manage risks, and "
                 "incident answers if you can manage incidents."
             ),

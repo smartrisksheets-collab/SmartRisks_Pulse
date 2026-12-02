@@ -5,10 +5,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import type { IncidentRow, IncidentStage } from '../../types/incident';
 import PendingOwnerAnswers from '../ownerLoop/PendingOwnerAnswers';
+import { invalidateIncidentQueries } from '../../hooks/useIncidents';
 import { getIncidentContext, generateAIActions, generateAIImpact } from '../../services/incidents';
 import { formatDate, formatExposure } from '../../utils/format';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -34,6 +35,7 @@ export default function IncidentPanel({
   incidentId, row, sevRank, canManage, canAddRisk, canAI, canSeeAudit, onClose, onEdit, onDelete, onPatch,
 }: Props) {
   const currency = useSettingsStore(s => s.currency);
+  const qc = useQueryClient();
   const closeRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -68,6 +70,8 @@ export default function IncidentPanel({
     try {
       const [impact, actions] = await Promise.all([generateAIImpact(incidentId, true), generateAIActions(incidentId, true)]);
       setAi({ impact: impact.text, actions: actions.text });
+      // The analysis is saved on the incident. Refresh the list and panel data so it is there on reopen.
+      invalidateIncidentQueries(qc);
     } catch (e) {
       setAiError(e instanceof Error ? e.message : 'The AI analysis could not be generated.');
     } finally {

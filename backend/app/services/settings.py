@@ -93,6 +93,7 @@ class AIConfig(TypedDict):
     policy_sensitivity: str
     policy_extra:       str
     auto_run:           bool
+    currency:           str
 
 
 async def get_ai_config(db: AsyncSession, tenant_id: UUID) -> AIConfig:
@@ -110,7 +111,26 @@ async def get_ai_config(db: AsyncSession, tenant_id: UUID) -> AIConfig:
         "policy_sensitivity": str(ws.get("ai_policy_sensitivity", "")),
         "policy_extra":       str(ws.get("ai_policy_extra",       "")),
         "auto_run":           str(ws.get("ai_auto_run",           "no"))  == "yes",
+        "currency":           str(tenant.currency_symbol or "₦") if tenant else "₦",
     }
+
+
+def ai_system(base: str, ai_cfg: AIConfig, policy: str | None = None) -> str:
+    """System prompt for every AI call: its own rules, then the workspace currency, then the workspace policy.
+
+    One place, so no AI surface falls back to the model's default of $. `policy` overrides the plain
+    workspace policy for callers that combine several policy fields (reports).
+    """
+    cur = ai_cfg["currency"]
+    parts = [
+        base,
+        f"Currency: every money amount in this workspace is in {cur}. Write amounts with {cur} only "
+        f"(for example {cur}1,250,000). Never use $, USD or any other currency, and never convert amounts.",
+    ]
+    text = ai_cfg["policy"] if policy is None else policy
+    if text:
+        parts.append(f"Workspace Policy:\n{text}")
+    return "\n\n".join(parts)
 
 
 async def _get_tenant(db: AsyncSession, tenant_id: UUID) -> Tenant:

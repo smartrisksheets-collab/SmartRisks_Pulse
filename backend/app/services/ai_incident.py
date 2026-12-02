@@ -13,7 +13,7 @@ from app.core.config import settings
 from app.core.exceptions import ResourceNotFoundError, ServerError, ValidationError
 from app.models.incident import Incident
 from app.schemas.incident import AIIncidentResponse, AIIncidentSuggestResponse
-from app.services.settings import get_ai_config
+from app.services.settings import ai_system, get_ai_config
 
 logger = logging.getLogger(__name__)
 
@@ -126,9 +126,7 @@ async def generate_impact(
     if inc.ai_impact and not force:
         raise ValidationError('AI impact already exists. Pass force=true to overwrite.')
 
-    system = _IMPACT_SYSTEM
-    if ai_cfg['policy']:
-        system = f'{system}\n\nWorkspace Policy:\n{ai_cfg["policy"]}'
+    system = ai_system(_IMPACT_SYSTEM, ai_cfg)
     text = await _call_api(system, _build_impact_prompt(inc), ai_cfg['model'])
 
     inc.ai_impact = text
@@ -166,9 +164,7 @@ async def generate_actions(
     if not ai_cfg['enabled']:
         raise ValidationError('AI is disabled for this workspace.')
 
-    system = _ACTIONS_SYSTEM
-    if ai_cfg['policy']:
-        system = f'{system}\n\nWorkspace Policy:\n{ai_cfg["policy"]}'
+    system = ai_system(_ACTIONS_SYSTEM, ai_cfg)
     text = await _call_api(system, _build_actions_prompt(inc), ai_cfg['model'])
 
     inc.ai_actions = text
