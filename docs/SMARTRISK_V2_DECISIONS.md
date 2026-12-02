@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-02: Every value typed by a person (public submitter, submission link, staff, workspace name) is HTML-escaped before it goes into an email body.
 - 2026-12-02: Every AI system prompt is built by services/settings.ai_system: base rules, the workspace currency (never $ or a conversion), then the workspace policy.
 - 2026-12-02: "Owner Follow-up" is shown as "Follow-ups" (sidebar, page, help); the route and the Settings tab name stay (user's choice).
 - 2026-12-01: A settings manager can add an owner's email from an Awaiting owner item (user's choice: settings managers only). It saves to the owner list, clears a bounce for that address and a different email typed on the owner's affected risks, and queues all of that owner's unreachable items again.

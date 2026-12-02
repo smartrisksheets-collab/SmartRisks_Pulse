@@ -175,3 +175,4 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-01 | F15 | The top bar (z-index 5) tied with sticky table headers (z-index 5), so the bell list and other top bar menus opened under a table header (user report). The top bar now sits at 30, above sticky content and below modals (50) and panels. Any new sticky or layered element checks its z-index against the top bar. |
 | 2026-12-02 | F16 | Incident AI analysis was saved but vanished on reopen: the panel read a cached list row and context without it (partner report). |
 | 2026-12-02 | B5 | AI prompts never named the workspace currency, so the model wrote $ in a naira workspace (partner report). One prompt builder now adds it. |
+| 2026-12-02 | S5, S7 | Public form and submission link emails put the submitter's name, description and staff notes into HTML unescaped (found while listing every email). Escaped, tests in `test_email_escape.py`. |
