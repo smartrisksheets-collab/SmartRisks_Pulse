@@ -2,6 +2,7 @@
 import logging
 from uuid import UUID
 
+from html import escape as _esc
 import resend  # type: ignore
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,7 +77,7 @@ def _send_founder_email(
     comment_row = (
         f'<tr>'
         f'<td style="font-size:12px;color:#6b7280;padding-bottom:10px;vertical-align:top;">Comment</td>'
-        f'<td style="font-size:13px;color:#374151;padding-bottom:10px;line-height:1.5;">{comment}</td>'
+        f'<td style="font-size:13px;color:#374151;padding-bottom:10px;line-height:1.5;">{_esc(comment)}</td>'
         f'</tr>'
         if comment else ""
     )
@@ -85,17 +86,17 @@ def _send_founder_email(
         '<div style="max-width:480px;margin:28px auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">'
         '<div style="background:#1F2854;padding:16px 20px;">'
         '<div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#01b88e;text-transform:uppercase;margin-bottom:4px;">SmartRisk Pulse</div>'
-        f'<div style="font-size:17px;font-weight:800;color:#fff;">{label}</div>'
+        f'<div style="font-size:17px;font-weight:800;color:#fff;">{_esc(label)}</div>'
         '</div>'
         '<div style="padding:20px;">'
         '<table width="100%" cellpadding="0" cellspacing="0">'
         '<tr>'
         '<td style="font-size:12px;color:#6b7280;width:90px;padding-bottom:10px;">Workspace</td>'
-        f'<td style="font-size:13px;color:#1F2854;font-weight:600;padding-bottom:10px;">{workspace_name}</td>'
+        f'<td style="font-size:13px;color:#1F2854;font-weight:600;padding-bottom:10px;">{_esc(workspace_name)}</td>'
         '</tr>'
         '<tr>'
         '<td style="font-size:12px;color:#6b7280;padding-bottom:10px;">User</td>'
-        f'<td style="font-size:13px;color:#1F2854;font-weight:600;padding-bottom:10px;">{user_email}</td>'
+        f'<td style="font-size:13px;color:#1F2854;font-weight:600;padding-bottom:10px;">{_esc(user_email)}</td>'
         '</tr>'
         '<tr>'
         '<td style="font-size:12px;color:#6b7280;padding-bottom:10px;">Rating</td>'

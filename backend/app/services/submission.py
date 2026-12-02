@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from html import escape as _esc
 import re
 import secrets
 from datetime import datetime, timezone
@@ -139,15 +140,15 @@ def _send_acknowledgement(sub: RiskSubmission) -> None:
             <span style="color:#01b88e;font-weight:900;font-size:18px;">SmartRisk Pulse</span>
           </div>
           <div style="background:#fff;padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
-            <p style="margin:0 0 12px;">Hi {str(sub.submitter_name or '')},</p>
+            <p style="margin:0 0 12px;">Hi {_esc(str(sub.submitter_name or ''))},</p>
             <p style="margin:0 0 12px;">
               Your submission has been received. Your reference number is
-              <strong style="color:#1F2854;">{str(sub.reference or '')}</strong>.
+              <strong style="color:#1F2854;">{_esc(str(sub.reference or ''))}</strong>.
             </p>
             <p style="margin:0 0 12px;">
               A member of the risk team will review your submission and follow up with an outcome.
             </p>
-            <p style="margin:0;color:#64748b;font-size:13px;">Department: {str(sub.department or '')}</p>
+            <p style="margin:0;color:#64748b;font-size:13px;">Department: {_esc(str(sub.department or ''))}</p>
           </div>
         </div>
         """
@@ -175,14 +176,14 @@ def _send_outcome_email(
             <span style="color:#01b88e;font-weight:900;font-size:18px;">SmartRisk Pulse</span>
           </div>
           <div style="background:#fff;padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
-            <p style="margin:0 0 12px;">Hi {str(sub.submitter_name or '')},</p>
+            <p style="margin:0 0 12px;">Hi {_esc(str(sub.submitter_name or ''))},</p>
             <p style="margin:0 0 12px;">
-              Your submission <strong style="color:#1F2854;">{str(sub.reference or '')}</strong>
-              has been reviewed. Outcome: <strong>{outcome_label}</strong>.
+              Your submission <strong style="color:#1F2854;">{_esc(str(sub.reference or ''))}</strong>
+              has been reviewed. Outcome: <strong>{_esc(outcome_label)}</strong>.
             </p>
             <p style="margin:0 0 12px;background:#f8fafc;border-left:3px solid #01b88e;
                       padding:10px 14px;border-radius:0 8px 8px 0;">
-              {note}
+              {_esc(note or '')}
             </p>
             <p style="margin:0;color:#64748b;font-size:13px;">
               Thank you for contributing to your organisation's risk management process.

@@ -281,7 +281,7 @@ def _ext_header(org_name: str) -> str:
         f'<img src="{_PRODUCT_LOGO}" width="36" height="36" alt="SmartRisk"'
         f' style="border-radius:8px;flex-shrink:0;" />'
         f'<div>'
-        f'<div style="font-size:18px;font-weight:700;color:#fff;">{org_name}</div>'
+        f'<div style="font-size:18px;font-weight:700;color:#fff;">{_esc(org_name)}</div>'
         f'<div style="font-size:12px;color:#94a3b8;margin-top:2px;">Risk Management Platform</div>'
         f'</div>'
         f'</div>'
@@ -295,7 +295,7 @@ def _ext_footer(org_name: str) -> str:
     return (
         f'<tr><td style="background:#f8fafc;padding:20px 36px;border-top:1px solid #e5e7eb;">'
         f'<p style="font-size:11px;color:#94a3b8;margin:0;text-align:center;">'
-        f'Sent {d} via {org_name} SmartRisk GRC. Automated notification — do not reply.'
+        f'Sent {d} via {_esc(org_name)} SmartRisk GRC. Automated notification — do not reply.'
         f'</p></td></tr>'
     )
 
@@ -332,20 +332,20 @@ def send_submission_confirmation(
     label = "Risk" if submission_type == "risk" else "Incident"
     body = (
         f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {submitter_name},</p>'
+        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {_esc(submitter_name)},</p>'
         f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
         f'Your {label.lower()} submission has been received and is pending review.</p>'
         f'<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;border-radius:10px;margin-bottom:24px;">'
         f'<tr><td style="padding:16px 20px;">'
         f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:10px;">Submission Receipt</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>ID:</strong> {submission_id}</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {category or "—"}</div>'
-        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {description or "—"}</div>'
+        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>ID:</strong> {_esc(submission_id)}</div>'
+        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {_esc(category or "—")}</div>'
+        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {_esc(description or "—")}</div>'
         f'</td></tr></table>'
         f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
         f'You will receive a follow-up email once the review is complete.</p>'
         f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">{org_name} Risk Team</strong></p>'
+        f'<strong style="color:#1e293b;">{_esc(org_name)} Risk Team</strong></p>'
         f'</td></tr>'
     )
     params: resend.Emails.SendParams = {
@@ -376,19 +376,19 @@ def send_approval_email(
 
     body = (
         f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {submitter_name},</p>'
+        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {_esc(submitter_name)},</p>'
         f'<div style="border-left:4px solid #01b88e;padding:14px 18px;background:#f0fdf9;border-radius:0 10px 10px 0;margin-bottom:24px;">'
         f'<div style="font-size:14px;font-weight:700;color:#1F2854;">Your submission has been approved</div>'
-        f'<div style="font-size:13px;color:#475569;margin-top:4px;">Added to the register as <strong>{created_id}</strong>.</div>'
+        f'<div style="font-size:13px;color:#475569;margin-top:4px;">Added to the register as <strong>{_esc(created_id)}</strong>.</div>'
         f'</div>'
         f'<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;border-radius:10px;margin-bottom:24px;">'
         f'<tr><td style="padding:16px 20px;">'
         f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:10px;">Submission Summary</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {category or "—"}</div>'
-        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {description or "—"}</div>'
+        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {_esc(category or "—")}</div>'
+        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {_esc(description or "—")}</div>'
         f'</td></tr></table>'
         f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">{org_name} Risk Team</strong></p>'
+        f'<strong style="color:#1e293b;">{_esc(org_name)} Risk Team</strong></p>'
         f'</td></tr>'
     )
     params: resend.Emails.SendParams = {
@@ -417,17 +417,17 @@ def send_return_email(
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
 
-    safe_message = return_message.replace("\n", "<br>")
+    safe_message = _esc(return_message).replace("\n", "<br>")
     body = (
         f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {submitter_name},</p>'
+        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {_esc(submitter_name)},</p>'
         f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
         f'Your submission requires additional information before it can be approved.</p>'
         f'<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;border-radius:10px;margin-bottom:24px;">'
         f'<tr><td style="padding:16px 20px;">'
         f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:10px;">Submission Summary</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {category or "—"}</div>'
-        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {description or "—"}</div>'
+        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {_esc(category or "—")}</div>'
+        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {_esc(description or "—")}</div>'
         f'</td></tr></table>'
         f'<div style="border-left:4px solid #01b88e;padding:14px 18px;background:#f0fdf9;border-radius:0 10px 10px 0;margin-bottom:28px;">'
         f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:8px;">Reviewer Message</div>'
@@ -436,7 +436,7 @@ def send_return_email(
         f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
         f'Please resubmit with the requested information.</p>'
         f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">{org_name} Risk Team</strong></p>'
+        f'<strong style="color:#1e293b;">{_esc(org_name)} Risk Team</strong></p>'
         f'</td></tr>'
     )
     params: resend.Emails.SendParams = {
@@ -818,11 +818,11 @@ def send_invite_email(
     role_display = "Admin" if role == "Owner" else role
     body = (
         f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Hi {display_name},</p>'
+        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Hi {_esc(display_name)},</p>'
         f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
-        f'<strong style="color:#1e293b;">{invited_by}</strong> has added you to '
-        f'<strong style="color:#1e293b;">{workspace_name}</strong> on SmartRisk GRC '
-        f'as a <strong style="color:#1F2854;">{role_display}</strong>.</p>'
+        f'<strong style="color:#1e293b;">{_esc(invited_by)}</strong> has added you to '
+        f'<strong style="color:#1e293b;">{_esc(workspace_name)}</strong> on SmartRisk GRC '
+        f'as a <strong style="color:#1F2854;">{_esc(role_display)}</strong>.</p>'
         f'<div style="border-left:4px solid #01b88e;padding:14px 18px;background:#f0fdf9;'
         f'border-radius:0 10px 10px 0;margin-bottom:28px;">'
         f'<div style="font-size:14px;font-weight:700;color:#1F2854;">Your access is ready</div>'
@@ -831,7 +831,7 @@ def send_invite_email(
         f'</div>'
         f'<table cellpadding="0" cellspacing="0" border="0" style="margin-bottom:28px;">'
         f'<tr><td style="background:#1F2854;border-radius:8px;padding:12px 26px;">'
-        f'<a href="{invite_link}" style="font-size:14px;font-weight:700;'
+        f'<a href="{_esc(invite_link)}" style="font-size:14px;font-weight:700;'
         f'color:#ffffff;text-decoration:none;">Set Up Your Account &#8594;</a>'
         f'</td></tr></table>'
         f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
@@ -1105,14 +1105,14 @@ def send_payment_receipt_email(
         <span style="display:block;font-size:11px;font-weight:700;color:#01b88e;text-transform:uppercase;letter-spacing:0.08em;margin-top:3px;">Payment Receipt</span>
       </div>
       <div style="background:#ffffff;padding:32px;border-radius:0 0 10px 10px;border:1px solid #e2e8f0;border-top:none;">
-        <p style="font-size:13px;color:#64748b;margin:0 0 24px;">This receipt confirms the following payment recorded for <strong>{workspace_name}</strong>.</p>
+        <p style="font-size:13px;color:#64748b;margin:0 0 24px;">This receipt confirms the following payment recorded for <strong>{_esc(workspace_name)}</strong>.</p>
         <div style="background:#f1f5f9;border-radius:8px;padding:20px 24px;margin-bottom:24px;">
           <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Amount Paid</div>
           <div style="font-size:30px;font-weight:900;color:#1F2854;">{amount_str}</div>
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
           <tr><td style="padding:8px 0;color:#64748b;border-bottom:1px solid #e2e8f0;">Receipt No.</td><td style="padding:8px 0;font-weight:600;color:#1F2854;text-align:right;border-bottom:1px solid #e2e8f0;">{receipt_no}</td></tr>
-          <tr><td style="padding:8px 0;color:#64748b;border-bottom:1px solid #e2e8f0;">Workspace</td><td style="padding:8px 0;font-weight:600;color:#1F2854;text-align:right;border-bottom:1px solid #e2e8f0;">{workspace_name}</td></tr>
+          <tr><td style="padding:8px 0;color:#64748b;border-bottom:1px solid #e2e8f0;">Workspace</td><td style="padding:8px 0;font-weight:600;color:#1F2854;text-align:right;border-bottom:1px solid #e2e8f0;">{_esc(workspace_name)}</td></tr>
           <tr><td style="padding:8px 0;color:#64748b;">Payment Date</td><td style="padding:8px 0;font-weight:600;color:#1F2854;text-align:right;">{paid_at}</td></tr>
         </table>
         <p style="font-size:12px;color:#94a3b8;margin-top:28px;">The full receipt PDF is attached to this email. Keep it for your records.</p>

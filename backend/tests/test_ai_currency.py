@@ -65,7 +65,8 @@ async def test_incident_impact_prompt_uses_workspace_currency(session: AsyncSess
     ), {"id": inc_id, "t": tid})
     await session.commit()
     captured: list[str] = []
-    with patch.object(ai_incident, "get_client", return_value=_fake_client(captured)):
+    with patch.object(ai_incident, "get_client", return_value=_fake_client(captured)), \
+         patch.object(ai_incident.settings, "ANTHROPIC_API_KEY", "sk-test"):
         res = await ai_incident.generate_impact(session, uuid.UUID(tid), inc_id, force=True)
         await session.commit()
     assert "₦" in captured[0]
