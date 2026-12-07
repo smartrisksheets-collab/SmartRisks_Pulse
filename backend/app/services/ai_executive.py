@@ -15,6 +15,7 @@ from app.models.risk import Risk
 from app.core.config import settings
 from app.schemas.dashboard import ActionItem, ExecInsightResponse
 from app.services.dashboard import get_dashboard
+from app.services.settings import ai_system, get_ai_config
 from app.core.exceptions import ValidationError, ServerError
 
 logger = logging.getLogger(__name__)
@@ -159,6 +160,7 @@ async def generate_exec_insight(
     if not settings.ANTHROPIC_API_KEY:
         raise ServerError('AI is not available right now. Please try again later.')
 
+    ai_cfg = await get_ai_config(db, tenant_id)
     data = await get_dashboard(db, tenant_id, days=days)
     inputs = _derive_inputs(data)
 
@@ -174,7 +176,7 @@ async def generate_exec_insight(
         message = await client.messages.create(
             model='claude-haiku-4-5-20251001',
             max_tokens=_MAX_TOKENS,
-            system=_SYSTEM,
+            system=ai_system(_SYSTEM, ai_cfg),
             messages=[{'role': 'user', 'content': json.dumps(inputs, indent=2)}],
         )
         raw = message.content[0].text.strip()

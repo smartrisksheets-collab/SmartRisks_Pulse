@@ -18,7 +18,7 @@ from app.services.ai_client import get_client
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.services.settings import get_ai_config
+from app.services.settings import ai_system, get_ai_config
 from app.core.exceptions import ValidationError, ServerError
 
 logger = logging.getLogger(__name__)
@@ -432,8 +432,7 @@ async def generate_report_narrative(
         if prompt is None:
             return key, None
         system_p, user_p = prompt
-        if combined_policy:
-            system_p = f'{system_p}\n\nWorkspace Policy:\n{combined_policy}'
+        system_p = ai_system(system_p, ai_cfg, combined_policy)
         text = await _call(client, system_p, user_p, model, temperature)
         return key, text
 

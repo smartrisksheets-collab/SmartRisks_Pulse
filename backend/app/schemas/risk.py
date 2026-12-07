@@ -5,6 +5,7 @@ from datetime import date, datetime
 from uuid import UUID
 from pydantic import BaseModel, Field, ValidationInfo, computed_field, field_validator
 
+from app.schemas.owner_loop import OwnerPendingAnswer
 from app.services.clock import ensure_not_future
 
 
@@ -430,3 +431,5 @@ class RiskContext(BaseModel):
     score:     ScoreBreakdown
     history:   list[RiskHistoryItem]
     incidents: list[RiskLinkedIncident]
+    # Owner answers that wait for the risk team (filled by the route).
+    owner_answers: list[OwnerPendingAnswer] = Field(default_factory=list)

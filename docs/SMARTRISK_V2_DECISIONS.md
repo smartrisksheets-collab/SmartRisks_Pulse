@@ -8,6 +8,30 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-02: Every AI system prompt is built by services/settings.ai_system: base rules, the workspace currency (never $ or a conversion), then the workspace policy.
+- 2026-12-02: "Owner Follow-up" is shown as "Follow-ups" (sidebar, page, help); the route and the Settings tab name stay (user's choice).
+- 2026-12-01: A settings manager can add an owner's email from an Awaiting owner item (user's choice: settings managers only). It saves to the owner list, clears a bounce for that address and a different email typed on the owner's affected risks, and queues all of that owner's unreachable items again.
+- 2026-12-01: An owner answer waiting for review shows on the risk or incident side panel (answer, reason, suggested owner, Review link); a suggested owner on the owner list is picked in advance in the review window.
+- 2026-12-01: The risk team learns of owner answers in the app, not by email: a bell in the top bar (new since each user last opened it), a count on Owner Follow-up and a Home line for answers waiting for review (user's choice).
+- 2026-12-01: One answer per record and owner: a new high severity incident raises only the high severity request, and an answer closes the owner's other live requests for that record.
+- 2026-12-01: When a workspace plan ends, owner links and reminders pause and pick up again after renewal (user's choice); queued requests are still not emailed.
+- 2026-12-01: Resend bounces, complaints and suppressed addresses reach a signed webhook (POST /api/v1/webhooks/resend). The address is blocked per workspace until entered again on the owner list, and its requests move to Awaiting owner.
+- 2026-12-01: The Resend webhook signature is checked by hand (Svix rules) instead of adding the svix package or upgrading resend.
+- 2026-12-01: Owner requests are queued in owner_requests (migration 079) and emailed by a 2-minute scheduler job, so a rolled-back save never sends. One row per record, trigger and event; escalation and high severity also cool down for 7 days. Only a SHA-256 hash of the 14-day link token is stored.
+- 2026-12-01: Bulk risk import never fires owner triggers. An owner who made the change gets no email (logged only). No owner, no email, or an ended plan is recorded as no_owner, unreachable or blocked_plan.
+- 2026-12-01: Owner follow-up switches live in owner_loop_settings per workspace, in a new Settings tab, saved per switch (manage_settings).
+- 2026-12-01: Owner answers that change the record's plan, status or owner (propose, already done, resolved, not mine) wait for risk team approval; simple answers apply at once.
+- 2026-12-01: Owner response links are single use, expire after 14 days, answer 410 when unavailable, and record who answered as "<name> via owner link".
+- 2026-12-01: Evidence from owners is a link (http or https), not a file upload.
+- 2026-12-01: Changing a record's owner cancels the previous owner's queued email and open link.
+- 2026-12-01: docs/SMARTRISK_V2_CHECKS.md is the build checklist; every bug adds a dated check.
+- 2026-12-01: Owner emails other than High and Critical incidents go in one summary per owner at 8 AM workspace time on working days (user's choice).
+- 2026-12-01: Owner reminder after 3 working days (1 for High and Critical incidents), then the Awaiting owner list after the same again; working days are Monday to Friday, no holidays in v1.
+- 2026-12-01: A reminder carries a new link and the first link stays valid; both close once the owner answers.
+- 2026-12-01: Only Feature 2 of Eddu's brief (owner response loop) is built, in 5 batches; Feature 1 (AI insight approval) is on hold.
+- 2026-12-01: Owner emails live beside the owner names in lookups.risk_owner_emails (migration 078), backfilled from each owner's latest valid risk email. One resolver (services/lookup.resolve_owner_email) decides an owner's email: a valid email on the record wins, else the list's email.
+- 2026-12-01: Owner loop v1 triggers: Escalate and appetite breach are one trigger, Control stale is dropped (no control records), Action due uses the risk's single target_date. Move Resend to Pro ($20/month) before go-live.
+- 2026-12-01: Incidents get no owner_email column; an incident owner's email comes from the owner list by assigned_to.
 - 2026-11-30: The user limit per workspace is 5 (was 25). Workspaces still on 25 move to 5; custom admin-set limits are kept (migration 077).
 - 2026-11-30: When the user asks for a push, Claude updates the tracking files in the same push.
 - 2026-11-30: The Pressure part "Open incident load" is renamed "Overdue incidents"; score cards show each part's contribution and detail from the backend, and the appetite cap changes only the status, never the score.
@@ -2341,3 +2365,51 @@ Raised by: User.
 Options: Lower only new workspaces, or also move existing workspaces still on 25.
 Chosen (user): 5 for new workspaces and for existing ones still on 25, after the user confirmed none has more than 5 active members. Limits set per workspace in the admin panel are kept. The limit comes from `MAX_USERS` in `core/config.py` and `utils/constants.ts`, with the `tenants.max_users` default matching (migration 077).
 Why: The limit is stored per workspace, so only a migration changes it for workspaces already created.
+
+**Decision: Owner response loop scope and owner emails (December 1, 2026)**
+Raised by: Partner Eddu's brief "AI Insights approval and closing the loop with risk owners" (29 November 2026). The user chose to build Feature 2 only and accepted three defaults on a decision card.
+Options: Owner emails as a new owners table, as a JSONB map beside the existing names, or stamped on every risk and incident. Incident emails as a new column or from the owner list.
+Chosen: A JSONB map `lookups.risk_owner_emails` beside `lookups.risk_owner`, edited in Settings under the owner list, backfilled from risks.owner_email (migration 078). The 15 files that read owner names are unchanged. Emails are resolved at send time by one function, so a corrected email reaches every open item. Escalate and appetite breach are one trigger, Control stale is out of v1, and Resend moves to Pro before go-live because the free plan caps all workspaces together at 100 emails a day.
+Why: Smallest change that gives every owner an email, with one source of truth and no copies to drift.
+
+**Decision: Owner loop triggers and send queue (December 1, 2026)**
+Raised by: Owner loop batch 2.
+Options: Send the owner email inside the save, or queue it and send after commit.
+Chosen: Queue. Each trigger adds an owner_requests row (unique per record, trigger and event key such as the target date), and job_owner_loop_send emails queued rows every 2 minutes, retrying up to 5 times before marking the owner unreachable. Escalation (matrix escalate band or over appetite) and high severity fire only on the save that crosses the line, with a 7-day cool-down. Action due and resolution overdue come from a daily scan at 06:30 UTC on each workspace's local date. Bulk import does not fire. The email holds the reference, title, rating, due date and one Respond button, never the description.
+Why: An email that leaves before the save commits cannot be taken back, and a unique row per event makes duplicate emails impossible even when two saves race.
+
+**Decision: Owner responses and risk team review (December 1, 2026)**
+Raised by: Owner loop batch 3.
+Options: Apply every owner answer to the record at once, or hold the answers that change the plan, status or owner for the risk team.
+Chosen: Accept the action, acknowledge and progress updates apply at once. Proposed actions, already done, resolved and not mine wait on the Owner Follow-up page until approved; rejecting leaves the record unchanged. Links work once, expire after 14 days, and answer 410 when unavailable. Evidence is a link only. Dates are checked against the workspace's own today.
+Why: An owner outside the team should not close a risk or move ownership alone, while simple confirmations should not create review work. Single-use hashed links limit what a forwarded email can do.
+
+**Decision: Owner reminders and the daily summary (December 1, 2026)**
+Raised by: Owner loop batch 4.
+Options: For combining alerts, send each at once, send the first at once and the rest at 5 PM, or one summary at 8 AM workspace time. For the reminder link, rotate the link (the first stops working), store raw tokens, or keep a second hash.
+Chosen: One summary per owner at 8 AM workspace time on working days, High and Critical incidents at once (user's choice on the decision card). Reminders after 3 working days (1 for High and Critical incidents), then the Awaiting owner list after the same again. The reminder link is new and the first link's hash is kept, so either link works until the owner answers.
+Why: Owners get one predictable email a day as the brief asks, urgent incidents are not delayed, raw tokens are never stored, and an owner who opens the first email late is not turned away.
+
+**Decision: Owner email bounces and the plan-ended pause (December 1, 2026)**
+Raised by: Owner loop batch 5.
+Options: For bounces, poll Resend for each email's status, or receive Resend's webhook. For checking the webhook, add the `svix` package, upgrade `resend` to a version with a helper, or check the signature by hand. For an ended plan, pause links and reminders until renewal, or keep accepting answers that nobody can see.
+Chosen: Resend's webhook, signature checked by hand (HMAC-SHA256 over id, timestamp and raw body, 5-minute window, constant-time compare), tested against Svix's published example. A permanent bounce, a complaint or a suppressed address blocks that address in that workspace, and its open and queued requests move to Awaiting owner. Entering the address again on the owner list unblocks it. Plan ended: pause until renewal (user's choice on the decision card).
+Why: The webhook is free on Resend's plan and reports within seconds, polling would spend the shared 100-a-day API budget. The check is about 20 lines with no new dependency to pin or audit. Pausing matches the rule that an ended workspace is locked, so no answer sits unseen.
+
+**Decision: How the risk team learns an owner answered (December 1, 2026)**
+Raised by: Owner loop batch 6 (user question: "after a risk owner responds, what then?").
+Options: An email to the risk team for each answer, a bell in the app, or both.
+Chosen: In the app only (user's choice on the decision card). A bell in the top bar shows answers that arrived since that user last opened it (stored per user in `notification_prefs.owner_answers_seen_at`, migration 083; a user who never opened it sees the last 14 days as new). Owner Follow-up in the sidebar shows how many answers wait for review, and Home shows the same as a line. Each person sees only the record types they may manage. The bell checks again every minute while the page is open.
+Why: Answers that need a decision are already listed in the app, and a per-answer email would add noise to the shared 100-a-day Resend budget. A per-user seen time means one person opening the bell does not hide new answers from colleagues.
+
+**Decision: AI uses the workspace currency (December 2, 2026)**
+Raised by: Partner feedback (incident AI analysis showed $ in a naira workspace).
+Options: Format money in each AI prompt's facts, or give every prompt one currency rule from the workspace setting.
+Chosen: One helper, `services/settings.ai_system`, adds the workspace currency rule and the workspace policy to every AI system prompt. The executive insight now also gets the workspace policy.
+Why: One place means a new AI surface cannot forget the currency, and the model is told never to use $ or convert.
+
+**Decision: Rename Owner Follow-up to Follow-ups (December 2, 2026)**
+Raised by: Partner feedback; the user confirmed it is a rename only.
+Options: Rename the label only, or also the route and Settings tab.
+Chosen: Sidebar label, page title and help entry only. The `/owner-follow-up` route stays so links in emails and the bell keep working; the Settings tab still reads Owner Follow-up because it configures owner emails.
+Why: A label change carries no risk to existing links.

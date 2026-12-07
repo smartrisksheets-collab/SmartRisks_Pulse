@@ -12,7 +12,7 @@ import { useCanDo } from '../utils/permissions';
 import { healthChip } from '../components/analytics/format';
 import type { HealthStatus } from '../types/dashboard';
 import SkyHero from '../components/home/SkyHero';
-import { NextActions, RecentActivity, Tiles, WhereLists } from '../components/home/HomeSections';
+import { NextActions, OwnerAwaiting, OwnerReview, RecentActivity, Tiles, WhereLists } from '../components/home/HomeSections';
 import BriefCard from '../components/home/BriefCard';
 import Tour from '../components/home/Tour';
 import SetupView from '../components/home/SetupView';
@@ -46,6 +46,8 @@ export default function Home() {
   const hasIncident = modules.includes('incident');
   const canGenerate = useCanDo('generate_ai');
   const canSeeAudit = useCanDo('manage_settings');
+  const canRisks = useCanDo('manage_risks');
+  const canIncidents = useCanDo('manage_incidents');
   const { data, isLoading, isError, refetch } = useHome();
   const { data: me } = useProfile();
   const { query: settingsQuery } = useSettings();
@@ -134,6 +136,14 @@ export default function Home() {
       </SkyHero>
 
       <Tiles data={data} hasRisk={hasRisk} hasIncident={hasIncident} tourOn={onStep('sec-kpis')} />
+      <OwnerAwaiting
+        risks={canRisks ? data.owner_awaiting?.risks ?? 0 : 0}
+        incidents={canIncidents ? data.owner_awaiting?.incidents ?? 0 : 0}
+      />
+      <OwnerReview
+        count={(canRisks ? data.owner_awaiting?.review_risks ?? 0 : 0)
+          + (canIncidents ? data.owner_awaiting?.review_incidents ?? 0 : 0)}
+      />
       {hasRisk && <NextActions data={data} tourOn={onStep('sec-actions')} />}
       <WhereLists data={data} hasRisk={hasRisk} hasIncident={hasIncident} tourOn={onStep('sec-where')} />
 

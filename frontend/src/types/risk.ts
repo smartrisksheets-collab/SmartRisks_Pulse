@@ -1,5 +1,7 @@
 // src/types/risk.ts
 
+import type { OwnerPendingAnswer } from './ownerLoop';
+
 export type RiskLevel = string; // display label set by workspace matrix config
 export type RiskTreatment  = 'Mitigate' | 'Transfer' | 'Accept' | 'Avoid';
 export type RiskMovement   = 'Increasing' | 'Improving' | 'Stable';
@@ -234,6 +236,7 @@ export interface RiskContext {
   score:     ScoreBreakdown;
   history:   RiskHistoryItem[];
   incidents: RiskLinkedIncident[];
+  owner_answers: OwnerPendingAnswer[];
 }
 
 /** Short-lived link to view a risk's evidence document (GET /risks/{id}/evidence/link). */

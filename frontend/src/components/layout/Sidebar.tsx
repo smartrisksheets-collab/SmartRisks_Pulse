@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useAuth } from '../../hooks/useAuth';
 import { useSettings } from '../../hooks/useSettings';
 import { useHome } from '../../hooks/useHome';
+import { useOwnerBell } from '../../hooks/useOwnerBell';
 import { useProfile } from '../../services/profile';
 import { planLabel, PROFILE_NAME_FALLBACK } from '../../utils/constants';
 import { initialsOf } from '../home/links';
@@ -12,7 +13,7 @@ import { roleLabel } from '../../utils/roles';
 // useCanDo not needed here — claims used directly in nav filter
 import {
   House, LineChart, FileText, ShieldAlert,
-  BarChart2, Grid2X2, Users, Settings, HelpCircle, ClipboardList,
+  BarChart2, Grid2X2, Users, Settings, HelpCircle, ClipboardList, MailCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -27,6 +28,7 @@ const NAV: NavItem[] = [
   { label: 'Risk Register',  path: '/risks',       Icon: FileText        },
   { label: 'Incidents',      path: '/incidents',   Icon: ShieldAlert     },
   { label: 'Report Builder', path: '/reports',     Icon: BarChart2       },
+  { label: 'Follow-ups', path: '/owner-follow-up', Icon: MailCheck },
   { label: 'Frameworks',     path: '/frameworks',  Icon: Grid2X2         },
   { label: 'Users',          path: '/users',       Icon: Users           },
   { label: 'Audit Log',      path: '/audit',       Icon: ClipboardList   },
@@ -44,6 +46,7 @@ export default function Sidebar() {
     if (path === '/risks')     return (claims?.modules ?? []).includes('risk');
     if (path === '/incidents') return (claims?.modules ?? []).includes('incident');
     if (path === '/users')     return !!claims?.permissions?.manage_users;
+    if (path === '/owner-follow-up') return !!(claims?.permissions?.manage_risks || claims?.permissions?.manage_incidents);
     if (path === '/audit')     return !!claims?.permissions?.manage_settings;
     if (path === '/settings')  return !!claims?.permissions?.manage_settings;
     return true;
@@ -54,6 +57,7 @@ export default function Sidebar() {
   // The profile shows the account name only. The email is never rendered on screen.
   const { data: home } = useHome();
   const { data: me }   = useProfile();
+  const reviewCount   = useOwnerBell().data?.needs_review ?? 0;
   const profileName = me?.first_name || home?.first_name || PROFILE_NAME_FALLBACK;
   const initials    = initialsOf(me ? `${me.first_name} ${me.last_name}` : home?.first_name ?? claims?.email);
 
@@ -114,18 +118,26 @@ export default function Sidebar() {
         </div>
 
         <div className="nav">
-          {workNav.map(({ path, label, Icon }) => (
+          {workNav.map(({ path, label, Icon }) => {
+            const badge = path === '/owner-follow-up' ? reviewCount : 0;
+            const title = badge > 0 ? `${label}, ${badge} waiting for review` : label;
+            return (
             <button
               key={path}
               className={`nav-item${isActive(path) ? ' active' : ''}`}
               onClick={() => go(path)}
               aria-current={isActive(path) ? 'page' : undefined}
-              title={label}
+              aria-label={title}
+              title={title}
             >
-              <span className="nav-ico"><Icon size={18} strokeWidth={2} /></span>
+              <span className="nav-ico">
+                <Icon size={18} strokeWidth={2} />
+                {badge > 0 && <span className="nav-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}
+              </span>
               <span className="nav-label">{label}</span>
             </button>
-          ))}
+            );
+          })}
           {workNav.length > 0 && adminNav.length > 0 && <div className="nav-divider" role="separator" />}
           {adminNav.map(({ path, label, Icon }) => (
             <button

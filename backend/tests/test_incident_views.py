@@ -368,6 +368,7 @@ async def test_endpoints(client: AsyncClient, owner_headers: dict) -> None:
 
     r = await client.get(f"/api/v1/incidents/{inc_id}/context", headers=owner_headers)
     assert r.status_code == 200 and r.json()["data"]["next_label"] == "Move to Investigating"
+    assert r.json()["data"]["owner_answers"] == []
 
     r = await client.get("/api/v1/incidents/INC-0000-404/context", headers=owner_headers)
     assert r.status_code == 404

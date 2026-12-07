@@ -22,4 +22,5 @@ class Lookup(Base):
     incident_severity = Column(ARRAY(Text), server_default="ARRAY[]::TEXT[]")
     business_unit   = Column(ARRAY(Text), server_default="ARRAY[]::TEXT[]")
     incident_category_map = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    risk_owner_emails = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     updated_at      = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

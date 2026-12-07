@@ -79,7 +79,7 @@ export default function TokenManager() {
               </svg>
               Risk Register
             </button>
-            <span style={{ fontWeight: 800, color: 'var(--navy)' }}>Submission Links<Explain id="submission-link" /></span>
+            <span style={{ fontWeight: 800, color: 'var(--accent-text)' }}>Submission Links<Explain id="submission-link" /></span>
           </div>
           <button className="btn btn-primary btn-compact" onClick={() => setShowCreate(true)}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"

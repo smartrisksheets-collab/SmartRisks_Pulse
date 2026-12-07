@@ -14,6 +14,7 @@ class NotificationPref(Base):
     user_email = Column(String, nullable=False)
     brief_frequency = Column(String, server_default="daily")
     opted_out = Column(Boolean, server_default="false")
+    owner_answers_seen_at = Column(DateTime(timezone=True))  # bell last opened (migration 083)
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

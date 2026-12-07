@@ -231,7 +231,7 @@ export default function TriageQueue() {
               </svg>
               Risk Register
             </button>
-            <span style={{ fontWeight: 800, color: 'var(--navy)' }}>Submissions Inbox</span>
+            <span style={{ fontWeight: 800, color: 'var(--accent-text)' }}>Submissions Inbox</span>
           </div>
         </div>
 

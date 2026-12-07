@@ -123,6 +123,32 @@ export function NextActions({ data, tourOn }: { data: HomeData; tourOn: boolean 
   );
 }
 
+// ── Owner follow-ups waiting on the risk team ───────────────────────────────
+
+export function OwnerAwaiting({ risks, incidents }: { risks: number; incidents: number }) {
+  if (risks + incidents === 0) return null;
+  const parts = [
+    risks > 0 ? `${risks} ${risks === 1 ? 'risk' : 'risks'}` : '',
+    incidents > 0 ? `${incidents} ${incidents === 1 ? 'incident' : 'incidents'}` : '',
+  ].filter(Boolean);
+  return (
+    <p className="pl-note pl-alert" role="status">
+      {parts.join(' and ')} {risks + incidents === 1 ? 'is' : 'are'} waiting on an owner response.{' '}
+      <Link to="/owner-follow-up?tab=awaiting" className="pl-link-strong">Open Awaiting owner</Link>
+    </p>
+  );
+}
+
+export function OwnerReview({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <p className="pl-note pl-alert" role="status">
+      {count} owner {count === 1 ? 'answer needs' : 'answers need'} your review.{' '}
+      <Link to="/owner-follow-up" className="pl-link-strong">Review answers</Link>
+    </p>
+  );
+}
+
 // ── Where the risk sits ──────────────────────────────────────────────────────
 
 function Tags({ tags }: { tags: string[] }) {

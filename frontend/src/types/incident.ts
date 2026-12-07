@@ -1,5 +1,7 @@
 // src/types/incident.ts
 
+import type { OwnerPendingAnswer } from './ownerLoop';
+
 export interface Incident {
   id: string;
   tenant_id: string;
@@ -33,6 +35,7 @@ export interface Incident {
   review_status: string | null;
   risk_impacted: string | null;
   resolution_summary: string | null;
+  owner_target_date?: string | null;   // set by the owner through the response link
   financial_impact: string | null;
   resolved_at: string | null;
   ai_impact: string | null;
@@ -126,6 +129,7 @@ export interface IncidentContext {
   link_note: string;
   suggested_risks: IncidentRiskRef[];
   history: { at: string; user: string | null; action: string | null; summary: string | null }[];
+  owner_answers: OwnerPendingAnswer[];
 }
 
 export interface TargetPreviewRequest {

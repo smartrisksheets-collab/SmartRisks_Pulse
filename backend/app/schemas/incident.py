@@ -6,6 +6,7 @@ from decimal import Decimal
 from uuid import UUID
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
+from app.schemas.owner_loop import OwnerPendingAnswer
 from app.schemas.risk import TITLE_MAX
 from app.services.clock import ensure_not_future
 from app.services.incident_status import (
@@ -171,6 +172,7 @@ class IncidentUpdate(BaseModel):
     risk_impacted: str | None = None
     resolution_summary: str | None = None
     financial_impact: Decimal | None = None
+    owner_target_date: date | None = None
     resolved_at: datetime | None = None
 
     @field_validator('status', mode='before')
@@ -238,6 +240,7 @@ class IncidentResponse(BaseModel):
     risk_impacted: str | None
     resolution_summary: str | None
     financial_impact: Decimal | None
+    owner_target_date: date | None = None
     resolved_at: datetime | None
     ai_impact: str | None
     ai_actions: str | None
@@ -437,6 +440,8 @@ class IncidentContext(BaseModel):
     link_note: str
     suggested_risks: list[IncidentRiskRef]
     history: list[IncidentHistoryItem]
+    # Owner answers that wait for the risk team (filled by the route).
+    owner_answers: list[OwnerPendingAnswer] = Field(default_factory=list)
 
 
 class TargetPreviewRequest(BaseModel):

@@ -80,4 +80,7 @@ export interface HomeData {
   incident_feed: IncidentFeedEntry[];
   brief: UnifiedBrief | null;
   setup: HomeSetup;
+  // Owner follow-ups the risk team has to pick up (no answer after reminder, no owner, no email).
+  // review_*: owner answers waiting for someone here to approve or reject.
+  owner_awaiting: { risks: number; incidents: number; review_risks: number; review_incidents: number };
 }

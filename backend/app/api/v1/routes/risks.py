@@ -16,6 +16,7 @@ from app.schemas.risk import (
     AIInsightRequest, RiskStatsResponse, ScorePreviewRequest,
 )
 from app.services import risk as risk_service
+from app.services import owner_respond as owner_respond_service
 from app.services import ai_risk as ai_risk_service
 from app.services import evidence as evidence_service
 
@@ -136,6 +137,7 @@ async def get_risk_context(
         db, tenant_id, risk_id,
         include_incidents="incident" in (claims.get("modules") or []),
     )
+    ctx.owner_answers = await owner_respond_service.pending_answers(db, tenant_id, 'risk', risk_id)
     return {"data": ctx, "error": None, "meta": {}}
 
 

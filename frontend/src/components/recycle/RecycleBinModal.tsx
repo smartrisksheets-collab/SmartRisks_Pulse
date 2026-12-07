@@ -33,7 +33,7 @@ export default function RecycleBinModal({ open, onClose, onRestored, itemType = 
           {!loading && items.map(item => (
             <div key={item.bin_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
               <div>
-                <p style={{ fontWeight: 700, fontSize: 13, color: 'var(--navy)', margin: 0 }}>{item.item_id} — {item.summary}</p>
+                <p style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent-text)', margin: 0 }}>{item.item_id} — {item.summary}</p>
                 <p style={{ fontSize: 12, color: 'var(--muted)', margin: '2px 0 0' }}>
                   Deleted by {item.deleted_by} · {item.days_left}d remaining
                 </p>

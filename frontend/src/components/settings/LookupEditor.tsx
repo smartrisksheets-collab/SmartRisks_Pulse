@@ -7,6 +7,8 @@ import { checkUsage } from "../../services/lookups";
 import type { LookupPatch, LookupListKey } from "../../services/lookups";
 import UnsavedBanner from "./UnsavedBanner";
 import { useAuthStore } from "../../store/authStore";
+import { useToast } from "../../hooks/useToast";
+import { validateEmail } from "../../utils/validation";
 
 // Module-level constants — not inside component body
 const HARD_BLOCK = new Set(['risk_owner']);
@@ -32,6 +34,7 @@ const LOOKUP_LABELS: Record<string, string> = {
 
 type LocalLookups = Record<string, string[]>;
 type CategoryMap = Record<string, string[]>;
+type EmailMap = Record<string, string>;
 
 function usageText(risks: number, incidents: number): string {
   const parts: string[] = [];
@@ -61,6 +64,74 @@ function pruneMap(map: CategoryMap, incidentCats: string[], riskCats: string[]):
     if (incidentCats.includes(k)) out[k] = v.filter((c) => riskCats.includes(c));
   });
   return out;
+}
+
+function emailsEqual(a: EmailMap, b: EmailMap, owners: string[]): boolean {
+  return owners.every((o) => (a[o] ?? "").trim() === (b[o] ?? "").trim());
+}
+
+function pruneEmails(emails: EmailMap, owners: string[]): EmailMap {
+  const out: EmailMap = {};
+  owners.forEach((o) => { out[o] = (emails[o] ?? "").trim(); });
+  return out;
+}
+
+function ownerEmailId(index: number): string {
+  return `owner-email-${index}`;
+}
+
+/** Owners whose typed email is not a valid address. Blank is allowed (no email). */
+function invalidOwnerEmails(emails: EmailMap, owners: string[]): EmailMap {
+  const bad: EmailMap = {};
+  owners.forEach((o) => {
+    const v = (emails[o] ?? "").trim();
+    if (v && validateEmail(v)) bad[o] = "Enter a valid email, for example name@company.com.";
+  });
+  return bad;
+}
+
+function OwnerEmailsCard({ owners, emails, errors, onChange }: {
+  owners: string[];
+  emails: EmailMap;
+  errors: EmailMap;
+  onChange: (owner: string, value: string) => void;
+}) {
+  const withEmail = owners.filter((o) => (emails[o] ?? "").trim()).length;
+  return (
+    <div className="tax-card">
+      <div className="tax-card-hd">
+        <span className="tax-card-hd-title">Owner Emails</span>
+        <span className="tiny muted">{withEmail} of {owners.length} set</span>
+      </div>
+      <div className="tax-card-bd">
+        <p className="muted small cat-map-intro">
+          Pulse emails an owner when one of their risks or incidents needs action. Owners without an email
+          are flagged to the risk team instead.
+        </p>
+        {owners.length === 0 && <p className="tiny muted">Add owners above first.</p>}
+        {owners.map((o, i) => (
+          <div key={o} className="cat-map-row">
+            <div className="cat-map-name">{o}</div>
+            <div>
+              <div className="tax-add-row">
+                <input
+                  id={ownerEmailId(i)}
+                  type="email"
+                  placeholder="name@company.com"
+                  aria-label={`Email for ${o}`}
+                  aria-invalid={errors[o] ? true : undefined}
+                  className={errors[o] ? "invalid" : undefined}
+                  value={emails[o] ?? ""}
+                  onChange={(e) => onChange(o, e.target.value)}
+                />
+              </div>
+              {errors[o] && <p className="tax-field-error">{errors[o]}</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function CategoryMapCard({ incidentCategories, riskCategories, map, onChange }: {
@@ -147,18 +218,26 @@ function LookupEditorContent({ lookups, patch, visibleKeys }: {
     return seed;
   });
   const [localMap, setLocalMap]     = useState<CategoryMap>(() => copyMap(lookups.incident_category_map ?? {}));
+  const [localEmails, setLocalEmails] = useState<EmailMap>(() => ({ ...(lookups.risk_owner_emails ?? {}) }));
   const [addInputs, setAddInputs]   = useState<Record<string, string>>({});
   const [saving, setSaving]         = useState(false);
   const [msg, setMsg]               = useState("");
+  const [msgOk, setMsgOk]           = useState(false);
+  const [emailErrors, setEmailErrors] = useState<EmailMap>({});
+  const toast = useToast();
 
   const showMap = visibleKeys.includes("incident_category");
+  const showEmails = visibleKeys.includes("risk_owner");
+  const owners = local.risk_owner ?? [];
 
   const listsDirty = LOOKUP_KEYS.some((k) => {
     const a = local[k] ?? [];
     const b = lookups[k] ?? [];
     return a.length !== b.length || a.some((v, i) => v !== b[i]);
   });
-  const isDirty = listsDirty || (showMap && !mapsEqual(localMap, lookups.incident_category_map ?? {}));
+  const isDirty = listsDirty
+    || (showMap && !mapsEqual(localMap, lookups.incident_category_map ?? {}))
+    || (showEmails && !emailsEqual(localEmails, lookups.risk_owner_emails ?? {}, owners));
   const [checking, setChecking]     = useState<string | null>(null);
   const [blockModal, setBlockModal] = useState<{ value: string; risks: number; incidents: number } | null>(null);
   const [warnModal, setWarnModal]   = useState<{ key: string; index: number; value: string; count: number } | null>(null);
@@ -212,7 +291,37 @@ function LookupEditorContent({ lookups, patch, visibleKeys }: {
     }
   }
 
+  function setOwnerEmail(owner: string, value: string) {
+    setLocalEmails((prev) => ({ ...prev, [owner]: value }));
+    setEmailErrors((prev) => {
+      if (!prev[owner]) return prev;
+      const next = { ...prev };
+      delete next[owner];
+      return next;
+    });
+  }
+
+  function showError(text: string) {
+    setMsg(text);
+    setMsgOk(false);
+    toast(text, "error");
+  }
+
   async function handleSave() {
+    // Check owner emails here first, so the problem shows next to the field, in the
+    // banner and as a toast, wherever the user clicked Save from.
+    if (showEmails) {
+      const bad = invalidOwnerEmails(localEmails, owners);
+      setEmailErrors(bad);
+      const names = Object.keys(bad);
+      if (names.length > 0) {
+        showError(`Not saved. Fix the email for: ${names.join("; ")}.`);
+        const field = document.getElementById(ownerEmailId(owners.indexOf(names[0])));
+        field?.scrollIntoView({ behavior: "smooth", block: "center" });
+        field?.focus({ preventScroll: true });
+        return;
+      }
+    }
     setSaving(true);
     setMsg("");
     const payload: LookupPatch = {};
@@ -221,6 +330,9 @@ function LookupEditorContent({ lookups, patch, visibleKeys }: {
     });
     if (showMap) {
       payload.incident_category_map = pruneMap(localMap, local.incident_category ?? [], local.category ?? []);
+    }
+    if (showEmails) {
+      payload.risk_owner_emails = pruneEmails(localEmails, owners);
     }
     const { data: result, error: saveError } = await patch(payload);
     setSaving(false);
@@ -231,15 +343,19 @@ function LookupEditorContent({ lookups, patch, visibleKeys }: {
         return next;
       });
       setLocalMap(copyMap(result.incident_category_map ?? {}));
+      setLocalEmails({ ...(result.risk_owner_emails ?? {}) });
+      setEmailErrors({});
       setMsg("Configuration saved.");
+      setMsgOk(true);
+      toast("Configuration saved.", "success");
     } else {
-      setMsg(saveError ?? "Save failed. Please try again.");
+      showError(`Not saved. ${saveError ?? "Please try again."}`);
     }
   }
 
   return (
     <div className="settings-section">
-      {isDirty && <UnsavedBanner onSave={handleSave} saving={saving} />}
+      {isDirty && <UnsavedBanner onSave={handleSave} saving={saving} error={msgOk ? undefined : msg || undefined} />}
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
@@ -297,6 +413,9 @@ function LookupEditorContent({ lookups, patch, visibleKeys }: {
               </div>
             </div>
           </div>
+          {key === "risk_owner" && (
+            <OwnerEmailsCard owners={owners} emails={localEmails} errors={emailErrors} onChange={setOwnerEmail} />
+          )}
           </Fragment>
         ))}
         {showMap && (
@@ -310,7 +429,7 @@ function LookupEditorContent({ lookups, patch, visibleKeys }: {
       </div>
 
       {msg && (
-        <p style={{ fontSize: 13, color: msg.includes("saved") ? "#01b88e" : "#ef4444", marginTop: 10, whiteSpace: "pre-line" }}>
+        <p className={`tax-save-msg ${msgOk ? "ok" : "error"}`} role={msgOk ? "status" : "alert"}>
           {msg}
         </p>
       )}

@@ -552,6 +552,61 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             keywords=["sla", "target", "breach", "overdue", "resolution time", "escalation"],
         ),
         HelpEntry(
+            id="owner-follow-up", group="Settings", title="Owner follow-up emails", kind="setting",
+            what="Emails that ask a risk or incident owner to respond when their item needs action.",
+            how=(
+                "Choose which events email the owner: a risk escalated or over appetite, an action due in 7 days "
+                "or overdue, an incident assigned, rated high, overdue or closed incomplete. Owner emails are set "
+                "in Taxonomy under Dept/Risk Owner. An owner without an email is flagged to the risk team instead. "
+                "High and Critical incidents are emailed at once. Everything else, and reminders, goes in one summary "
+                "email per owner at 8 AM workspace time on working days (Monday to Friday). If an owner's email "
+                "bounces or is marked as spam, no more emails go to that address and their items move to the "
+                "Awaiting owner tab; enter a corrected email in Taxonomy to start emailing them again. While the "
+                "workspace plan has ended, links and reminders pause and pick up again after renewal."
+            ),
+            where="Settings › Owner Follow-up",
+            route="/settings?tab=owner", requires=MANAGE_SETTINGS,
+            keywords=["owner email", "follow up", "notify owner", "reminder", "respond", "owner loop"],
+            related=["owner-responses"],
+        ),
+        HelpEntry(
+            id="owner-responses", group="Risk register", title="Follow-ups", kind="page",
+            what="Answers that risk and incident owners sent back through their emailed response link.",
+            how=(
+                "Simple answers (accept the action, acknowledge, progress update) are saved to the record straight "
+                "away and listed for information. A proposed action, 'already done', 'resolved' or 'not mine' "
+                "changes nothing until someone here approves it. Approving 'not mine' asks you to choose the new "
+                "owner, who then gets their own email. Rejecting keeps the record as it was. You see risk answers "
+                "if you can manage risks, and incident answers if you can manage incidents. With no answer after "
+                "3 working days the owner gets one reminder (1 day for High and Critical incidents); with no answer "
+                "after the same again, the item moves to the Awaiting owner tab, together with items that have no "
+                "owner, no owner email, or an email that bounced. Close an item there with a note once you have "
+                "followed it up. If an item says the owner has no working email, a settings manager can enter the "
+                "owner's email in that item's window: it is saved on the owner list, and all of that owner's items "
+                "are sent again (urgent incidents within minutes, the rest in the next 8 AM summary)."
+            ),
+            where="Sidebar › Follow-ups",
+            route="/owner-follow-up",
+            keywords=["owner response", "owner answer", "approve", "reject", "not mine", "reassign", "follow up",
+                      "awaiting owner", "reminder", "no answer", "bounced", "bounce"],
+            related=["owner-follow-up", "owner-answer-bell"],
+        ),
+        HelpEntry(
+            id="owner-answer-bell", group="Risk register", title="Owner answer bell", kind="concept",
+            what="The bell in the top bar shows new answers from risk and incident owners.",
+            how=(
+                "The red number counts owner answers since you last opened the bell. Open it to see the newest 20; "
+                "the number then clears. Answers tagged Needs review wait for someone to approve or reject them; "
+                "click one to open it on Follow-ups. The Follow-ups menu item shows how many answers "
+                "still need review, and Home shows the same. You see risk answers if you can manage risks, and "
+                "incident answers if you can manage incidents."
+            ),
+            where="Top bar › bell",
+            route="/owner-follow-up",
+            keywords=["bell", "notification", "notifications", "owner answer", "new answer", "alert", "unread"],
+            related=["owner-responses"],
+        ),
+        HelpEntry(
             id="incident-submission-link", group="Incidents", title="Incident reporting link", module=INCIDENT,
             what="A link that lets anyone report an incident without an account.",
             how=(

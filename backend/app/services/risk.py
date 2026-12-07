@@ -32,6 +32,7 @@ from app.services.phase_one import (
     log_risk_history, log_activity,
 )
 from app.services.recycle import soft_delete
+from app.services import owner_loop
 from app.services.risk_status import (
     APPETITE_NEAR_RATIO, ce_fraction, ce_avg_pct, resolve_ce_input, appetite_status, threshold_for,
     band_count, band_for_score, is_elevated_index,
@@ -329,7 +330,9 @@ async def create_risk(
     payload: RiskCreate,
     user_email: str,
     cfg: MatrixConfig | None = None,
+    fire_triggers: bool = True,
 ) -> RiskResponse:
+    """fire_triggers=False for bulk import, so loading a register never emails every owner."""
     quota = await _quota(db, tenant_id)
     if quota.full:
         raise QuotaExceededError(
@@ -395,6 +398,9 @@ async def create_risk(
         user_email, payload.category, scored['level'],
     )
 
+    if fire_triggers:
+        await owner_loop.on_risk_saved(db, tenant_id, risk, user_email, resolved_cfg, before=None)
+
     return RiskResponse.model_validate(risk)
 
 
@@ -415,6 +421,7 @@ async def update_risk(
         raise ResourceNotFoundError(f'Risk {risk_id} not found')
 
     prev_residual = float(risk.residual or 0)  # type: ignore[arg-type]
+    before = owner_loop.risk_snapshot(risk)
 
     cfg = await _get_matrix(db, tenant_id, lock_share=True)
 
@@ -452,6 +459,8 @@ async def update_risk(
         new_residual  if delta != 0 else None,
         user_email, risk.category, risk.level, #type: ignore[arg-type]
     )
+
+    await owner_loop.on_risk_saved(db, tenant_id, risk, user_email, cfg, before=before)
 
     return RiskResponse.model_validate(risk)
 
@@ -674,7 +683,7 @@ async def bulk_import(
                 financial_exposure=row.financial_exposure,
                 linked_decision=row.linked_decision,
             )
-            await create_risk(db, tenant_id, create_payload, user_email, cfg)
+            await create_risk(db, tenant_id, create_payload, user_email, cfg, fire_triggers=False)
             imported += 1
         except QuotaExceededError:
             skipped += len(payload.rows) - i

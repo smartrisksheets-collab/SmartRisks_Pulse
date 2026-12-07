@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.schemas.incident import IncidentInsightAction, IncidentPageInsightResponse
 from app.services.incident import get_stats
-from app.services.settings import get_ai_config
+from app.services.settings import ai_system, get_ai_config
 from app.core.exceptions import ValidationError, ServerError
 
 logger = logging.getLogger(__name__)
@@ -86,9 +86,7 @@ async def generate_page_insights(
 
     stats = await get_stats(db, tenant_id)
 
-    system = _SYSTEM
-    if ai_cfg.get('policy'):
-        system = f"{system}\n\nWorkspace Policy:\n{ai_cfg['policy']}"
+    system = ai_system(_SYSTEM, ai_cfg)
 
     client = get_client()
     try:

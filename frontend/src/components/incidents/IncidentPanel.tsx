@@ -5,9 +5,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import type { IncidentRow, IncidentStage } from '../../types/incident';
+import PendingOwnerAnswers from '../ownerLoop/PendingOwnerAnswers';
+import { invalidateIncidentQueries } from '../../hooks/useIncidents';
 import { getIncidentContext, generateAIActions, generateAIImpact } from '../../services/incidents';
 import { formatDate, formatExposure } from '../../utils/format';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -33,6 +35,7 @@ export default function IncidentPanel({
   incidentId, row, sevRank, canManage, canAddRisk, canAI, canSeeAudit, onClose, onEdit, onDelete, onPatch,
 }: Props) {
   const currency = useSettingsStore(s => s.currency);
+  const qc = useQueryClient();
   const closeRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -67,6 +70,8 @@ export default function IncidentPanel({
     try {
       const [impact, actions] = await Promise.all([generateAIImpact(incidentId, true), generateAIActions(incidentId, true)]);
       setAi({ impact: impact.text, actions: actions.text });
+      // The analysis is saved on the incident. Refresh the list and panel data so it is there on reopen.
+      invalidateIncidentQueries(qc);
     } catch (e) {
       setAiError(e instanceof Error ? e.message : 'The AI analysis could not be generated.');
     } finally {
@@ -113,6 +118,8 @@ export default function IncidentPanel({
         <div className="pl-panel-body">
           {ctx.isError && <p className="pl-note pl-alert" role="alert">This incident could not be loaded. It may have been deleted.</p>}
 
+          {c && <PendingOwnerAnswers answers={c.owner_answers ?? []} record="incident" canReview={canManage} />}
+
           {c && (
             <section className="pl-sect">
               <h3 className="pl-label">Where it is</h3>
@@ -140,6 +147,7 @@ export default function IncidentPanel({
                 <div><dt>Business unit</dt><dd>{d.business_unit || 'Not recorded'}</dd></div>
                 <div><dt>Immediate actions</dt><dd>{d.immediate_actions || 'None recorded'}</dd></div>
                 <div><dt>Financial impact</dt><dd>{money ? `${money} · ${confidenceLabel(d.impact_confidence).toLowerCase()}` : 'None recorded'}</dd></div>
+                {d.owner_target_date && <div><dt>Owner's target date</dt><dd>{formatDate(d.owner_target_date)}</dd></div>}
                 {d.resolution_summary && <div><dt>Resolution</dt><dd>{d.resolution_summary}</dd></div>}
               </dl>
             </section>
