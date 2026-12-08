@@ -66,8 +66,8 @@ export default function NotificationBell() {
   }
 
   const label = unread > 0
-    ? `Owner answers, ${unread} new`
-    : 'Owner answers';
+    ? `Notifications, ${unread} new`
+    : 'Notifications';
 
   return (
     <div className="topbar-dd-wrap" ref={ref}>
@@ -84,9 +84,9 @@ export default function NotificationBell() {
         {unread > 0 && <span className="bell-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="topbar-dropdown bell-panel" role="region" aria-label="Owner answers">
+        <div className="topbar-dropdown bell-panel" role="region" aria-label="Notifications">
           <div className="bell-head">
-            <span className="bell-title">Owner answers</span>
+            <span className="bell-title">Notifications</span>
             {review > 0 && (
               <button type="button" className="bell-link" onClick={() => go('/owner-follow-up')}>
                 {review} need{review === 1 ? 's' : ''} review
@@ -94,7 +94,7 @@ export default function NotificationBell() {
             )}
           </div>
           {items.length === 0 ? (
-            <p className="bell-empty">No owner answers yet. They appear here when an owner replies to a follow-up email.</p>
+            <p className="bell-empty">No notifications yet. Owner replies to follow-up emails appear here.</p>
           ) : (
             <ul className="bell-list">
               {items.map(item => (
@@ -118,7 +118,7 @@ export default function NotificationBell() {
           )}
           <div className="topbar-dropdown-divider" />
           <button type="button" className="topbar-dropdown-item" onClick={() => go('/owner-follow-up?tab=all')}>
-            See all owner answers
+            See all notifications
           </button>
         </div>
       )}

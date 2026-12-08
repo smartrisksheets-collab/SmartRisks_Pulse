@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-08: The bell dropdown is titled "Notifications" (was "Owner answers"), user's choice.
 - 2026-12-08: "Owner Follow-up" reads "Follow-up" everywhere it shows, the Settings tab included (user's choice, replaces the 2026-12-02 choice to keep the tab name). Route and code names unchanged.
 - 2026-12-08: Every email is built on services/email_layout.py. Workspace emails lead with the workspace logo (first letter when none) and name, SmartRisk only in the footer; password, trial, receipt and internal emails stay SmartRisk-branded (user's choice). The report email follows the workspace rule, replacing the 2026-11-21 note that it stays SmartRisk-branded.
 - 2026-12-08: Public form submissions get an EXT-YYYY-NNNN reference (migration 084), one sequence per workspace through id_counters scope 'external', year in workspace time.
