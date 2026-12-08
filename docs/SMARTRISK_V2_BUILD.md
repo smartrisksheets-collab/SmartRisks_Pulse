@@ -36,6 +36,7 @@ Built on staging 311fef8 from the partner's 18 email designs (/mnt/project-files
 - Tests: `tests/test_email_redesign.py` (10), `tests/test_workspace_logo.py`, owner loop fakes accept `logo_url`. Full suite 403 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; SQL 084 run twice on seeded rows (backfill EXT-2025-0001, EXT-2026-0002, counter 2). Frontend lint (1 existing warning in `RecycleBinModal.tsx`) and build passed.
 - Previews of all 18 built emails (desktop and phone): /mnt/project-files/emails/redesign-built/.
 - "Owner Follow-up" now reads "Follow-up" everywhere it shows: the Settings tab and its title and messages (`Settings.tsx`, `OwnerLoopSettings.tsx`), the owner reply page subtitle (`OwnerRespond.tsx`), the help entry (`help_registry.py`) and the audit and error text in `owner_loop.py`. Route `/owner-follow-up` and code names unchanged.
+- Top bar bell dropdown: heading "Owner answers" now reads "Notifications", the link "See all notifications", with matching button and screen reader labels and empty text (`NotificationBell.tsx`).
 
 **Incomplete:**
 - Run SQL 084 in Supabase (staging, then prod before merge) before the backend deploys.
