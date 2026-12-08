@@ -437,6 +437,9 @@ async def job_incident_escalation() -> None:
                                 severity=severity_label,
                                 age_hours=age_hours,
                                 tenant_name=tenant_name,
+                                title=str(inc.title or ''),
+                                owner=str(inc.assigned_to or ''),
+                                logo_url=str(tenant.logo_url) if tenant is not None and tenant.logo_url else None,
                             )
                             if sent:
                                 # Sent once per incident; a failed send retries next hour.

@@ -219,6 +219,7 @@ async def get_view(db: AsyncSession, raw: str) -> RespondView:
     expires: datetime = req.expires_at  # type: ignore[assignment]
     return RespondView(
         workspace=str(tenant.name or '') if tenant is not None else '',
+        logo_url=str(tenant.logo_url) if tenant is not None and tenant.logo_url else None,
         record_type=rtype,
         ref=ctx['ref'], title=ctx['title'], rating=ctx['rating'], due=ctx['due'], reason=ctx['reason'],
         owner_name=str(req.owner_name or ''),

@@ -1,9 +1,8 @@
 # app/services/email.py
 """
-Resend email delivery for Report Builder.
-Used by routes/reports.py to email generated PDF reports.
-
-Future phases (Brief engine, Phase 10) will add more functions here.
+Resend email delivery: every email the app sends.
+Each one is built on app/services/email_layout.py (partner redesign, December 2026).
+Workspace emails lead with the workspace logo and name; SmartRisk ones with SmartRisk.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ from urllib.parse import quote as _url_quote
 
 import resend
 
+from app.services import email_layout as L
 from app.services.offload import run_in_background
 
 from app.core.config import settings
@@ -58,15 +58,52 @@ def _derive_bullets(ei: dict, rs: dict, krc: dict, is_: dict) -> list[str]:
     return bullets
 
 
-def _posture_cell(label: str, value: str, color: str, last: bool = False) -> str:
-    border = "" if last else "border-right:1px solid #e2e8f0;"
-    return (
-        f'<td style="width:33.33%;padding:8px 12px;text-align:center;{border}">'
-        f'<div style="font-size:9px;font-weight:700;color:#94a3b8;text-transform:uppercase;'
-        f'letter-spacing:.06em;margin-bottom:3px;">{_esc(label)}</div>'
-        f'<div style="font-size:12px;font-weight:700;color:{color};">{_esc(value)}</div>'
-        f'</td>'
-    )
+
+def _first(name: str | None) -> str:
+    """Greeting name: what the person typed, trimmed. Empty stays empty."""
+    return (name or "").strip()
+
+
+def _thanks(name: str) -> str:
+    n = _first(name)
+    return f"Thank you, {_esc(n)}." if n else "Thank you."
+
+
+def _team(org_name: str) -> str:
+    org = (org_name or "").strip()
+    return f"{org} Risk Team" if org else "The risk team"
+
+
+def _desc(text: str | None) -> str:
+    """Typed text for a details value: escaped, line breaks kept."""
+    return _esc(text or "").replace("\n", "<br>") or "Not given"
+
+
+def _send(params: resend.Emails.SendParams) -> None:
+    run_in_background(resend.Emails.send, params)
+
+
+# ── Report by email ───────────────────────────────────────────────────────────
+
+def _report_kpis(ed: dict, ei: dict, rs: dict, krc: dict) -> list[tuple[str, str, str]]:
+    """Headline tiles. Executive-dashboard figures when the report has them; otherwise
+    only the figures the report blocks actually hold. Never sample values."""
+    kpis: list[dict] = [k for k in (ed.get("kpis") or []) if isinstance(k, dict)]
+    if kpis:
+        return [
+            (f'{k.get("value", "")}{k.get("unit", "") or ""}', str(k.get("label", "")), L.safe_colour(k.get("color")))
+            for k in kpis[:6]
+        ]
+    tiles: list[tuple[str, str, str]] = []
+    if "score" in ei:
+        tiles.append((f'{ei.get("score")}/100', "Exposure index", L.NAVY))
+    high = rs.get("high_count") if rs.get("high_count") is not None else rs.get("highCount")
+    if high is not None:
+        tiles.append((str(high), "High or above", "#c2410c"))
+    new_high = krc.get("new_high_risks") if krc.get("new_high_risks") is not None else krc.get("newHighRisks")
+    if new_high is not None:
+        tiles.append((str(new_high), "New high risks", "#b45309"))
+    return tiles
 
 
 def _build_email_html(
@@ -75,148 +112,64 @@ def _build_email_html(
     ai_data:    dict,
     org_name:   str,
     today_str:  str,
+    file_name:  str = "",
+    logo_url:   str | None = None,
 ) -> str:
-    """
-    Builds a summary HTML email body.
-    KPI and bullet priority: executive-dashboard block → AI narrative → derived fallback.
-    Posture row (Status/Trend/Confidence) inserted when executive-dashboard data present.
-    Brand: Navy #1F2854, Teal #01b88e. No gradients. Solid colors only.
-    Source: Reportservice.gs generateEmailSummaryHtml_() lines 1520-1566.
-    """
+    """Report summary email (design 18). Headline tiles, posture and summary come from the
+    report data only. Bullet priority: AI narrative, then executive-dashboard bullets, then derived."""
     ed  = block_data.get("executive-dashboard") or {}
     ei  = block_data.get("exposure-index")      or block_data.get("exposure_index")  or {}
     rs  = block_data.get("risk-snapshot")       or block_data.get("risk_snapshot")   or {}
     krc = block_data.get("key-risk-changes")    or block_data.get("key_risk_changes") or {}
     is_ = block_data.get("incident-stability")  or block_data.get("incident_stability") or {}
 
-    # ── KPI row ────────────────────────────────────────────────────────────────
-    # Use executive-dashboard kpis (6 data-driven metrics) when available.
-    # Fall back to 4 hardcoded metrics from individual blocks.
-    ed_kpis: list[dict] = ed.get("kpis") or []
-    if ed_kpis:
-        n   = len(ed_kpis)
-        pct = f"{100 / n:.2f}%"
-        kpi_cells = "".join(
-            f'<td style="width:{pct};padding:12px 6px;text-align:center;'
-            f'{"" if i == n - 1 else "border-right:1px solid #e2e8f0;"}">'
-            f'<div style="font-size:19px;font-weight:700;color:{_esc(k.get("color","#1F2854"))};">'
-            f'{_esc(str(k.get("value","")))}' 
-            f'<span style="font-size:10px;font-weight:400;color:#94a3b8;">'
-            f'{_esc(k.get("unit","") or "")}</span>'
-            f'</div>'
-            f'<div style="font-size:10px;color:#64748b;margin-top:2px;">{_esc(k.get("label",""))}</div>'
-            f'</td>'
-            for i, k in enumerate(ed_kpis)
-        )
-    else:
-        score      = ei.get("score", 0)
-        health     = 100 - score
-        high_count = rs.get("high_count") or rs.get("highCount", 0)
-        new_high   = krc.get("new_high_risks") or krc.get("newHighRisks", 0)
-        fallback_kpis = [
-            ("Exposure Index", f"{score}/100",  "#1F2854"),
-            ("Risk Health",    f"{health}/100", "#10b981"),
-            ("High Risks",     str(high_count), "#ef4444"),
-            ("New High Risks", str(new_high),   "#f59e0b"),
-        ]
-        kpi_cells = "".join(
-            f'<td style="width:25%;padding:12px 8px;text-align:center;'
-            f'{"" if i == 3 else "border-right:1px solid #e2e8f0;"}">'
-            f'<div style="font-size:21px;font-weight:700;color:{c};">{_esc(v)}</div>'
-            f'<div style="font-size:11px;color:#64748b;margin-top:3px;">{_esc(l)}</div>'
-            f'</td>'
-            for i, (l, v, c) in enumerate(fallback_kpis)
-        )
+    tiles = _report_kpis(ed, ei, rs, krc)
 
-    # ── Posture row ────────────────────────────────────────────────────────────
-    posture      = ed.get("posture") or {}
-    posture_html = ""
-    if posture.get("status") or posture.get("trend"):
-        trend       = posture.get("trend", "Stable")
-        trend_color = (
-            "#10b981" if trend == "Improving" else
-            "#ef4444" if trend == "Worsening" else
-            "#f59e0b"
-        )
-        posture_html = (
-            '<table style="width:100%;border-collapse:collapse;background:#f8faff;'
-            'border-bottom:1px solid #e2e8f0;">'
-            '<tr>'
-            + _posture_cell("Status",     posture.get("status", ""),     "#1F2854")
-            + _posture_cell("Trend",      trend,                          trend_color)
-            + _posture_cell("Confidence", posture.get("confidence", ""), "#1F2854", last=True)
-            + '</tr></table>'
-        )
+    posture = ed.get("posture") or {}
+    facts: list[tuple[str, str, str]] = []
+    if posture.get("status"):
+        facts.append(("Status", str(posture["status"]), L.NAVY))
+    if posture.get("trend"):
+        trend = str(posture["trend"])
+        colour = "#047857" if trend == "Improving" else "#be123c" if trend == "Worsening" else "#b45309"
+        facts.append(("Trend", trend, colour))
+    if posture.get("confidence"):
+        facts.append(("Confidence", str(posture["confidence"]), L.NAVY))
 
-    # ── Bullets ────────────────────────────────────────────────────────────────
-    # Priority: AI narrative → executive-dashboard computed bullets → derived fallback.
-    # Matches GAS: ed.bullets takes priority over buildEmailBullets_().
-    ai_text = (ai_data or {}).get("executive-dashboard") or ""
+    ai_text = str((ai_data or {}).get("executive-dashboard") or "")
     if ai_text.strip():
-        bullets: list[str] = [b.strip() for b in ai_text.split("\n") if b.strip()]
+        items = [b.strip().lstrip("•-* ").strip() for b in ai_text.split("\n") if b.strip()]
     elif ed.get("bullets"):
-        bullets = [str(b) for b in ed["bullets"] if b]
+        items = [str(b) for b in ed["bullets"] if b]
     else:
-        bullets = _derive_bullets(ei, rs, krc, is_)
+        items = _derive_bullets(ei, rs, krc, is_)
 
-    bullet_rows = "".join(
-        f'<tr><td style="padding:6px 0;font-size:12px;color:#334155;'
-        f'border-bottom:1px solid #f1f5f9;line-height:1.5;">'
-        f'<span style="color:#01b88e;font-weight:700;margin-right:8px;">&#9679;</span>'
-        f'{_esc(b)}'
-        f'</td></tr>'
-        for b in bullets
+    org = (org_name or "").strip()
+    first_line = items[0] if items else ""
+    body = (
+        L.eyebrow("Risk report")
+        + L.h1(title or "Risk report")
+        + L.lead(
+            (f"{_esc(org)} · " if org else "")
+            + f"generated {_esc(today_str)}. The full report is attached as a PDF. Here are the headlines."
+        )
+        + L.stats(tiles)
+        + L.facts(facts)
+        + (L.section("Summary") + L.bullets(items) if items else "")
+        + (L.attachment(file_name, "The full report, with charts and the detail behind these figures.") if file_name else "")
+        + L.para("This report contains confidential risk information. Please don't forward it outside your organisation.",
+                 small=True, bottom=0)
     )
-
-    # ── Header secondary line ─────────────────────────────────────────────────
-    org_line = (
-        f'<div style="font-size:11px;color:rgba(255,255,255,.6);margin-top:2px;">'
-        f'{_esc(org_name)}</div>'
-        if org_name and org_name.strip() and org_name.strip() != title.strip()
-        else ""
-    )
-
-    return (
-        '<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;margin:0;'
-        'padding:0;background:#f1f5f9;">'
-        '<div style="max-width:600px;margin:24px auto;border-radius:10px;'
-        'overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.08);">'
-
-        # Navy header
-        '<div style="background:#1F2854;padding:24px 28px;">'
-        f'<div style="font-size:18px;font-weight:700;color:#fff;">{_esc(title)}</div>'
-        + org_line +
-        f'<div style="font-size:11px;color:#94a3b8;margin-top:4px;">'
-        f'Generated: {_esc(today_str)}</div>'
-        '</div>'
-
-        # KPI strip
-        f'<table style="width:100%;border-collapse:collapse;background:#fff;'
-        f'border-bottom:1px solid #e2e8f0;"><tr>{kpi_cells}</tr></table>'
-
-        # Posture row (conditional)
-        + posture_html +
-
-        # Bullets section
-        '<div style="background:#fff;padding:20px 28px;">'
-        '<div style="font-size:11px;font-weight:700;color:#1F2854;text-transform:uppercase;'
-        'letter-spacing:.06em;margin-bottom:10px;">Summary</div>'
-        f'<table style="width:100%;border-collapse:collapse;">{bullet_rows}</table>'
-        '</div>'
-
-        # Footer note
-        '<div style="background:#f8faff;padding:14px 28px;border-top:1px solid #e2e8f0;">'
-        '<div style="font-size:11px;color:#64748b;">'
-        'See the attached PDF for the full report.</div>'
-        '</div>'
-
-        # Navy brand bar
-        '<div style="background:#1F2854;padding:10px 28px;">'
-        '<div style="font-size:10px;color:rgba(255,255,255,.4);text-align:center;">'
-        'SmartRisk Pulse &mdash; Confidential Risk Intelligence</div>'
-        '</div>'
-
-        '</div></body></html>'
+    sender = f"a member of {org}" if org else "a colleague"
+    return L.card(
+        body,
+        preheader=f"{first_line} Full PDF attached." if first_line else "Full PDF attached.",
+        reason=(f"You received this because {sender} sent you this report from SmartRisk Pulse. "
+                "To discuss it, reply to the person who sent it, not to this address."),
+        workspace=org,
+        logo_url=logo_url,
+        not_read=False,
+        title=title or "Risk report",
     )
 
 
@@ -230,6 +183,7 @@ async def send_report_email(
     pdf_bytes:  bytes,
     file_name:  str,
     cc:         list[str] | None = None,
+    logo_url:   str | None = None,
 ) -> None:
     """
     Emails the PDF report as an attachment with an HTML summary body.
@@ -240,7 +194,7 @@ async def send_report_email(
         raise ServerError("Email sending is not set up on the server.")
 
     today_str  = f"{date.today().day} {date.today().strftime('%B %Y')}"
-    html_body  = _build_email_html(title, block_data, ai_data, org_name, today_str)
+    html_body  = _build_email_html(title, block_data, ai_data, org_name, today_str, file_name, logo_url)
 
     import base64
     pdf_b64 = base64.b64encode(pdf_bytes).decode()
@@ -265,51 +219,22 @@ async def send_report_email(
     logger.info("Report email sent | to=%s | cc=%d | subject=%s", to, len(cc or []), subject)
 
 
-# ── External submission emails ────────────────────────────────────────────────
-# Source: ExternalRiskService.gs — _sendSubmissionConfirmation_,
-#         api_approveExternalRisk (inline email block), api_returnExternalRisk.
+# ── Public form emails (designs 01 to 03) ────────────────────────────────────
 
-_PRODUCT_LOGO = (
-    "https://smartrisksheets.com/wp-content/uploads/2025/09/"
-    "cropped-Smartrisksheets-favicon-v2.png"
-)
-
-def _ext_header(org_name: str) -> str:
-    return (
-        f'<tr><td style="background:#1F2854;padding:28px 36px;">'
-        f'<div style="display:flex;align-items:center;gap:12px;">'
-        f'<img src="{_PRODUCT_LOGO}" width="36" height="36" alt="SmartRisk"'
-        f' style="border-radius:8px;flex-shrink:0;" />'
-        f'<div>'
-        f'<div style="font-size:18px;font-weight:700;color:#fff;">{_esc(org_name)}</div>'
-        f'<div style="font-size:12px;color:#94a3b8;margin-top:2px;">Risk Management Platform</div>'
-        f'</div>'
-        f'</div>'
-        f'</td></tr>'
-    )
+def _public_reason(org_name: str) -> str:
+    org = (org_name or "").strip() or "the risk team"
+    return f"You received this because you submitted a report to {org} through SmartRisk Pulse."
 
 
-def _ext_footer(org_name: str) -> str:
-    from datetime import date as _date
-    d = f"{_date.today().day} {_date.today().strftime('%B %Y')}"
-    return (
-        f'<tr><td style="background:#f8fafc;padding:20px 36px;border-top:1px solid #e5e7eb;">'
-        f'<p style="font-size:11px;color:#94a3b8;margin:0;text-align:center;">'
-        f'Sent {d} via {_esc(org_name)} SmartRisk GRC. Automated notification — do not reply.'
-        f'</p></td></tr>'
-    )
-
-
-def _ext_wrap(org_name: str, body_rows: str) -> str:
-    return (
-        '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f8fafc;font-family:Arial,sans-serif;">'
-        '<table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:32px 0;"><tr><td align="center">'
-        '<table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08);">'
-        + _ext_header(org_name)
-        + body_rows
-        + _ext_footer(org_name)
-        + '</table></td></tr></table></body></html>'
-    )
+def _submission_rows(reference: str, kind: str, category: str, description: str) -> list[tuple[str, str]]:
+    rows: list[tuple[str, str]] = []
+    if reference:
+        rows.append(("Reference", L.mono(reference)))
+    if kind:
+        rows.append(("Type", _esc(kind)))
+    rows.append(("Category", _esc(category or "Not given")))
+    rows.append(("What you told us", _desc(description)))
+    return rows
 
 
 def send_submission_confirmation(
@@ -320,42 +245,36 @@ def send_submission_confirmation(
     category:        str,
     description:     str,
     org_name:        str,
+    reference:       str = "",
+    logo_url:        str | None = None,
 ) -> None:
-    """
-    Sent to submitter immediately after a successful external submission.
-    Mirrors _sendSubmissionConfirmation_ in ExternalRiskService.gs.
-    """
+    """Sent to the submitter right after a public form submission (design 01)."""
     _init()
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
 
     label = "Risk" if submission_type == "risk" else "Incident"
+    ref = reference or submission_id
+    org = (org_name or "").strip()
     body = (
-        f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {_esc(submitter_name)},</p>'
-        f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
-        f'Your {label.lower()} submission has been received and is pending review.</p>'
-        f'<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;border-radius:10px;margin-bottom:24px;">'
-        f'<tr><td style="padding:16px 20px;">'
-        f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:10px;">Submission Receipt</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>ID:</strong> {_esc(submission_id)}</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {_esc(category or "—")}</div>'
-        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {_esc(description or "—")}</div>'
-        f'</td></tr></table>'
-        f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
-        f'You will receive a follow-up email once the review is complete.</p>'
-        f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">{_esc(org_name)} Risk Team</strong></p>'
-        f'</td></tr>'
+        L.eyebrow("Submission received")
+        + L.h1(f"Your {label.lower()} report is in")
+        + L.lead(f"{_thanks(submitter_name)} The {_esc(org) + ' ' if org else ''}risk team has your report and "
+                 "will review it. You'll get another email when there is an outcome.")
+        + L.steps(["Received", "In review", "Outcome"], 1)
+        + L.details(_submission_rows(ref, label, category, description), title="Your submission")
+        + L.para("Keep the reference number. Quote it if you contact the risk team about this report.", small=True)
+        + L.signoff(_team(org))
     )
     params: resend.Emails.SendParams = {
         "from":    settings.RESEND_FROM_EMAIL,
         "to":      [to],
-        "subject": f"{label} Submission Confirmed — {submission_id}",
-        "html":    _ext_wrap(org_name, body),
+        "subject": f"{label} Submission Confirmed — {ref}",
+        "html":    L.card(body, preheader=f"Reference {ref}. The risk team will review it and email you the outcome.",
+                          reason=_public_reason(org), workspace=org, logo_url=logo_url),
     }
-    run_in_background(resend.Emails.send, params)
-    logger.info("Submission confirmation sent | to=%s | id=%s", to, submission_id)
+    _send(params)
+    logger.info("Submission confirmation sent | to=%s | id=%s", to, ref)
 
 
 def send_approval_email(
@@ -365,39 +284,37 @@ def send_approval_email(
     category:       str,
     description:    str,
     org_name:       str,
+    submission_type: str = "risk",
+    reference:      str = "",
+    logo_url:       str | None = None,
 ) -> None:
-    """
-    Sent to submitter when their submission is approved and promoted to the register.
-    Mirrors inline email block in api_approveExternalRisk in ExternalRiskService.gs.
-    """
+    """Sent when a public submission is approved and added to the register (design 02)."""
     _init()
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
 
+    org = (org_name or "").strip()
+    where = "incident log" if submission_type == "incident" else "risk register"
     body = (
-        f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {_esc(submitter_name)},</p>'
-        f'<div style="border-left:4px solid #01b88e;padding:14px 18px;background:#f0fdf9;border-radius:0 10px 10px 0;margin-bottom:24px;">'
-        f'<div style="font-size:14px;font-weight:700;color:#1F2854;">Your submission has been approved</div>'
-        f'<div style="font-size:13px;color:#475569;margin-top:4px;">Added to the register as <strong>{_esc(created_id)}</strong>.</div>'
-        f'</div>'
-        f'<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;border-radius:10px;margin-bottom:24px;">'
-        f'<tr><td style="padding:16px 20px;">'
-        f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:10px;">Submission Summary</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {_esc(category or "—")}</div>'
-        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {_esc(description or "—")}</div>'
-        f'</td></tr></table>'
-        f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">{_esc(org_name)} Risk Team</strong></p>'
-        f'</td></tr>'
+        L.eyebrow("Submission approved")
+        + L.h1(f"Your report is now on the {where}")
+        + L.lead(f"{_thanks(submitter_name)} The {_esc(org) + ' ' if org else ''}risk team reviewed your "
+                 f"submission and added it to the {where}.")
+        + L.steps(["Received", "In review", "Approved", f"Added as {created_id}"], 4)
+        + L.para("The risk team will track it from here, with an owner and a review date.")
+        + L.details(_submission_rows(reference, "", category, description), title="Your submission")
+        + L.para("Reports like yours are how risks get caught early. If you spot something else, "
+                 "you can submit again at any time.")
+        + L.signoff(_team(org))
     )
     params: resend.Emails.SendParams = {
         "from":    settings.RESEND_FROM_EMAIL,
         "to":      [to],
         "subject": f"Submission Approved — {org_name}",
-        "html":    _ext_wrap(org_name, body),
+        "html":    L.card(body, preheader=f"Added to the {where} as {created_id}. Thank you for reporting it.",
+                          reason=_public_reason(org), workspace=org, logo_url=logo_url),
     }
-    run_in_background(resend.Emails.send, params)
+    _send(params)
     logger.info("Approval email sent | to=%s | created_id=%s", to, created_id)
 
 
@@ -408,44 +325,38 @@ def send_return_email(
     description:    str,
     return_message: str,
     org_name:       str,
+    form_url:       str = "",
+    reference:      str = "",
+    logo_url:       str | None = None,
 ) -> None:
-    """
-    Sent to submitter when their submission is returned with reviewer feedback.
-    Mirrors api_returnExternalRisk in ExternalRiskService.gs.
-    """
+    """Sent when a reviewer returns a public submission for more detail (design 03).
+    The button opens the same public form, so the submitter can submit again."""
     _init()
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
 
-    safe_message = _esc(return_message).replace("\n", "<br>")
+    org = (org_name or "").strip()
     body = (
-        f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Dear {_esc(submitter_name)},</p>'
-        f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
-        f'Your submission requires additional information before it can be approved.</p>'
-        f'<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;border-radius:10px;margin-bottom:24px;">'
-        f'<tr><td style="padding:16px 20px;">'
-        f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:10px;">Submission Summary</div>'
-        f'<div style="font-size:13px;color:#334155;margin-bottom:6px;"><strong>Category:</strong> {_esc(category or "—")}</div>'
-        f'<div style="font-size:13px;color:#334155;"><strong>Description:</strong> {_esc(description or "—")}</div>'
-        f'</td></tr></table>'
-        f'<div style="border-left:4px solid #01b88e;padding:14px 18px;background:#f0fdf9;border-radius:0 10px 10px 0;margin-bottom:28px;">'
-        f'<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:8px;">Reviewer Message</div>'
-        f'<p style="font-size:14px;color:#1e293b;line-height:1.7;margin:0;">{safe_message}</p>'
-        f'</div>'
-        f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
-        f'Please resubmit with the requested information.</p>'
-        f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">{_esc(org_name)} Risk Team</strong></p>'
-        f'</td></tr>'
+        L.eyebrow("More information needed", "amber")
+        + L.h1("Can you add a little more detail?")
+        + L.lead(f"{_thanks(submitter_name)} Before the {_esc(org) + ' ' if org else ''}risk team can approve "
+                 "your report, they need a bit more information.")
+        + L.steps(["Received", "In review", "Waiting for you"], 2)
+        + L.quote("Message from the reviewer", return_message or "")
+        + L.details(_submission_rows(reference, "", category, description), title="Your submission")
+        + (L.button(form_url, "Submit again") if form_url else "")
+        + L.para("Use the same form and include the details above.", small=True)
+        + L.signoff(_team(org))
     )
+    first = (return_message or "").strip().splitlines()[0] if (return_message or "").strip() else ""
     params: resend.Emails.SendParams = {
         "from":    settings.RESEND_FROM_EMAIL,
         "to":      [to],
         "subject": f"Submission Returned — {org_name}",
-        "html":    _ext_wrap(org_name, body),
+        "html":    L.card(body, preheader=f"The reviewer asked: {first}" if first else "The reviewer asked for more detail.",
+                          reason=_public_reason(org), workspace=org, logo_url=logo_url),
     }
-    run_in_background(resend.Emails.send, params)
+    _send(params)
     logger.info("Return email sent | to=%s", to)
 
 
@@ -501,270 +412,103 @@ def _signal_text(row: object) -> str:
     return _esc(str(row.exposure_driver or ""))
 
 
-def _level_style(tone: str | None) -> str:
-    """Badge style from the backend tone (high, medium, low), so renamed band labels still colour correctly."""
-    base = "display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;"
-    if tone == "high":
-        return base + "color:#c02a3d;background-color:#fdeaed;"
-    if tone == "medium":
-        return base + "color:#b9791a;background-color:#fdf3e2;"
-    return base + "color:#5a6b8c;background-color:#eef1f6;"
+def _cadence_word(sections: list[str]) -> str:
+    if "quarterly_board_summary" in sections:
+        return "Quarterly"
+    if "monthly_posture" in sections:
+        return "Monthly"
+    if "weekly_digest" in sections:
+        return "Weekly"
+    return "Daily"
 
 
 def build_brief_html(payload: object) -> str:
-    """
-    Build brief email HTML from the BriefPayload.
-    Mirrors daily-risk-brief.html template structure and BriefEmailService.gs _buildEmailHtml_.
-    Brand: Navy #1f2854, Teal #01b88e. No gradients.
-    """
-    from app.schemas.brief import BriefPayload, BriefTableRow
+    """Brief email (design 17) from the BriefPayload. Every figure comes from the payload."""
+    from datetime import date as _date
+
+    from app.schemas.brief import BriefPayload
     if not isinstance(payload, BriefPayload):
         return ""
 
-    reader      = payload.reader
-    first_name  = _esc(reader.first_name if reader else "there")
-    ws_name     = _esc(payload.meta.workspace_name if payload.meta else "SmartRisk")
-    greeting    = _esc(payload.greeting or "Good morning")
-    rec_action  = _esc(payload.recommended_action or "No immediate actions required.")
-    preheader   = _esc(payload.residual_change_summary or "")
-    crit_count  = payload.critical_count
+    meta = payload.meta
+    ws = (meta.workspace_name if meta else "") or ""
+    first = (payload.reader.first_name if payload.reader else "") or ""
+    cadence = _cadence_word(meta.cadence_sections if meta else [])
+    try:
+        d = _date.fromisoformat(meta.generated_at) if meta else None
+    except ValueError:
+        d = None
+    when = f" · {d.strftime('%A')} {d.day} {d.strftime('%B')}" if d is not None else ""
+    greet = (payload.greeting or "Good morning").strip()
 
-    # ── Signal rows ──────────────────────────────────────────────────────
-    if payload.signal_rows:
-        signal_rows_html = "\n".join(
-            f'<tr>'
-            f'<td valign="top" width="34" style="width:34px;padding:16px 0;">'
-            f'<span style="font-family:Arial,Helvetica,sans-serif;font-size:20px;'
-            f'color:{_signal_color(r.type)};line-height:1;">{_signal_icon(r.type)}</span>'
-            f'</td>'
-            f'<td valign="middle" style="padding:16px 0;border-bottom:1px solid #eef1f6;'
-            f"font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:15.5px;color:#3a4560;line-height:1.5;\">"
-            f'{_signal_text(r)}'
-            f'</td>'
-            f'</tr>'
-            for r in payload.signal_rows
-        )
+    # Headline tiles: only counts the payload holds.
+    signals = payload.signal_rows or []
+    n_updates = len(signals)
+    n_incidents = sum(int(r.incident_count or 0) for r in signals if r.type == "incident")
+    crit = int(payload.critical_count or 0)
+    top = payload.top_band_label or "Top band"
+    tiles = [
+        (str(n_updates), f'Update{"s" if n_updates != 1 else ""} overnight', L.NAVY),
+        (str(crit), f'{top} risk{"s" if crit != 1 else ""}', "#be123c" if crit else L.NAVY),
+        (str(n_incidents), f'New incident{"s" if n_incidents != 1 else ""}', "#b45309" if n_incidents else L.NAVY),
+    ]
+
+    if signals:
+        signal_html = L.icon_rows([(_signal_icon(r.type), _signal_color(r.type), _signal_text(r)) for r in signals])
     else:
-        signal_rows_html = (
-            '<tr>'
-            '<td valign="top" width="34" style="width:34px;padding:16px 0;">'
-            '<span style="font-family:Arial,Helvetica,sans-serif;font-size:18px;color:#01b88e;">&#10003;</span>'
-            '</td>'
-            '<td valign="middle" style="padding:16px 0;border-bottom:1px solid #eef1f6;'
-            "font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:15.5px;color:#3a4560;line-height:1.5;\">"
-            '<strong style="color:#1f2854;">No material movement overnight.</strong>'
-            '</td>'
-            '</tr>'
-        )
+        signal_html = L.icon_rows([("&#10003;", L.TEAL, f'<strong style="color:{L.NAVY};">No material movement overnight.</strong>')])
 
-    # Empty daily override replaces the recommended callout
     daily_ex = payload.daily_exception
     if daily_ex and daily_ex.is_empty and daily_ex.empty_message:
-        callout_html = (
-            '<tr><td class="sr-pad" style="padding:14px 36px 8px 36px;">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
-            ' style="background-color:#eafaf5;border:1px solid #cdeee2;border-radius:12px;">'
-            '<tr><td style="padding:18px 22px;font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;'
-            'font-size:15px;color:#2f5c50;line-height:1.6;">'
-            f'<strong style="color:#00876a;">All clear:</strong> {_esc(daily_ex.empty_message)}'
-            '</td></tr></table></td></tr>'
-        )
+        callout = L.callout("All clear", _esc(daily_ex.empty_message), "good")
     else:
-        callout_html = (
-            '<tr><td class="sr-pad" style="padding:14px 36px 8px 36px;">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
-            ' style="background-color:#eafaf5;border:1px solid #cdeee2;border-radius:12px;">'
-            '<tr><td style="padding:18px 22px;font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;'
-            'font-size:15px;color:#2f5c50;line-height:1.6;">'
-            f'<strong style="color:#00876a;">Recommended:</strong> {rec_action}'
-            '</td></tr></table></td></tr>'
-        )
+        callout = L.callout("Recommended today", _esc(payload.recommended_action or "No immediate actions required."), "good")
 
-    # ── Tables ───────────────────────────────────────────────────────────
     tables = payload.tables
-    volatile_block = ""
-    if tables and tables.volatile:
-        rows_html = "\n".join(
-            f'<tr>'
-            f'<td style="padding:11px 0;font-size:13.5px;font-weight:700;color:#1f2854;border-bottom:1px solid #f2f4f8;">{_esc(r.id)}</td>'
-            f'<td style="padding:11px 0;font-size:13.5px;color:#5a6b8c;border-bottom:1px solid #f2f4f8;">{_esc(r.description)}</td>'
-            f'<td align="right" style="padding:11px 0;border-bottom:1px solid #f2f4f8;">'
-            f'<span style="{_level_style(r.tone)}">{_esc(r.level or "")}</span>'
-            f'</td></tr>'
-            for r in tables.volatile
-        )
-        volatile_block = (
-            '<tr><td class="sr-pad" style="padding:26px 36px 0 36px;'
-            "font-family:'Segoe UI',Helvetica,Arial,sans-serif;\">"
-            '<div style="font-size:14px;font-weight:700;color:#1f2854;padding-bottom:2px;">'
-            '<span style="color:#f5a623;">&#9650;</span>&nbsp; Volatile / Increasing Risks</div>'
-            '</td></tr>'
-            '<tr><td class="sr-pad" style="padding:8px 36px 0 36px;">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
-            " style=\"font-family:'Segoe UI',Helvetica,Arial,sans-serif;border-collapse:collapse;\">"
-            '<tr>'
-            '<td style="padding:8px 0;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#9aa4b8;border-bottom:1px solid #eef1f6;">ID</td>'
-            '<td style="padding:8px 0;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#9aa4b8;border-bottom:1px solid #eef1f6;">Description</td>'
-            '<td align="right" style="padding:8px 0;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#9aa4b8;border-bottom:1px solid #eef1f6;">Level</td>'
-            f'</tr>{rows_html}</table></td></tr>'
-        )
-
-    hc_block = ""
+    blocks = ""
+    # The brief tone is high, medium or low (services/brief.py); high is the top band.
+    tone = {"high": "critical", "medium": "medium", "low": "neutral"}
     if tables and tables.high_critical:
-        rows_html = "\n".join(
-            f'<tr><td style="padding:14px 0 0;">'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
-            f'<tr>'
-            f'<td style="font-size:12px;font-weight:800;color:#1f2854;letter-spacing:.4px;">{_esc(r.id)}</td>'
-            f'<td align="right"><span style="{_level_style(r.tone)}">{_esc(r.level or "")}</span></td>'
-            f'</tr>'
-            f'<tr><td colspan="2" style="font-size:14px;color:#1f2854;font-weight:600;padding-top:5px;line-height:1.45;">{_esc(r.description)}</td></tr>'
-            f'<tr><td colspan="2" style="font-size:11.5px;color:#01b88e;font-style:italic;padding:5px 0 14px;border-bottom:1px solid #f2f4f8;line-height:1.5;">'
-            f'{"&#8594; " + _esc(r.action) if r.action else ""}'
-            f'</td></tr>'
-            f'</table></td></tr>'
-            for r in tables.high_critical
-        )
-        hc_block = (
-            '<tr><td class="sr-pad" style="padding:24px 36px 0 36px;'
-            "font-family:'Segoe UI',Helvetica,Arial,sans-serif;\">"
-            '<div style="font-size:14px;font-weight:700;color:#1f2854;padding-bottom:2px;">'
-            f'<span style="color:#d1364a;">&#9679;</span>&nbsp; {_esc(payload.elevated_label)} Risks</div>'
-            '</td></tr>'
-            '<tr><td class="sr-pad" style="padding:8px 36px 0 36px;">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
-            " style=\"font-family:'Segoe UI',Helvetica,Arial,sans-serif;border-collapse:collapse;\">"
-            f'{rows_html}</table></td></tr>'
-        )
-
-    stale_block = ""
+        blocks += L.section(f"{payload.elevated_label} risks", "&#9679;", "#be123c")
+        blocks += L.record_rows([(r.id, r.description, r.level or "", tone.get(r.tone or "", "neutral"), r.action or "")
+                                    for r in tables.high_critical])
+    if tables and tables.volatile:
+        blocks += L.section("Volatile or increasing risks", "&#9650;", "#b45309")
+        blocks += L.record_rows([(r.id, r.description, r.level or "", tone.get(r.tone or "", "neutral"), "")
+                                    for r in tables.volatile])
     if tables and tables.stale:
-        rows_html = "\n".join(
-            f'<tr>'
-            f'<td style="padding:11px 0;font-size:13.5px;font-weight:700;color:#1f2854;border-bottom:1px solid #f2f4f8;">{_esc(r.id)}</td>'
-            f'<td style="padding:11px 0;font-size:13.5px;color:#5a6b8c;border-bottom:1px solid #f2f4f8;">{_esc(r.description)}</td>'
-            f'<td align="right" style="padding:11px 0;border-bottom:1px solid #f2f4f8;">'
-            f'<span style="{_level_style(r.tone)}">{_esc(r.level or "")}</span>'
-            f'</td></tr>'
-            for r in tables.stale
-        )
-        stale_block = (
-            '<tr><td class="sr-pad" style="padding:24px 36px 0 36px;'
-            "font-family:'Segoe UI',Helvetica,Arial,sans-serif;\">"
-            '<div style="font-size:14px;font-weight:700;color:#1f2854;padding-bottom:2px;">'
-            '<span style="color:#9aa4b8;">&#9203;</span>&nbsp; Stale Risks (30+ days)</div>'
-            '</td></tr>'
-            '<tr><td class="sr-pad" style="padding:8px 36px 0 36px;">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
-            " style=\"font-family:'Segoe UI',Helvetica,Arial,sans-serif;border-collapse:collapse;\">"
-            '<tr>'
-            '<td style="padding:8px 0;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#9aa4b8;border-bottom:1px solid #eef1f6;">ID</td>'
-            '<td style="padding:8px 0;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#9aa4b8;border-bottom:1px solid #eef1f6;">Description</td>'
-            '<td align="right" style="padding:8px 0;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#9aa4b8;border-bottom:1px solid #eef1f6;">Level</td>'
-            f'</tr>{rows_html}</table></td></tr>'
-        )
-
-    # ── Outreach block ───────────────────────────────────────────────────
-    outreach_block = ""
+        blocks += L.section("Stale risks (30+ days without review)", "&#9203;", L.MUTED)
+        blocks += L.record_rows([(r.id, r.description, r.level or "", tone.get(r.tone or "", "neutral"), "")
+                                    for r in tables.stale])
     if payload.outreach:
-        rows_html = "\n".join(
-            f'<tr><td style="padding:9px 0;border-bottom:1px solid #f2f4f8;'
-            "font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:13.5px;color:#5a6b8c;line-height:1.5;\">"
-            f'<strong>{_esc(item.owner_name)}</strong>'
-            f'{" &mdash; <strong style=\"color:#1f2854;\">" + _esc(item.risk_id) + "</strong>" if item.risk_id else ""}'
-            f': {_esc(item.message)}'
-            f'</td></tr>'
-            for item in payload.outreach
-        )
-        outreach_block = (
-            '<tr><td class="sr-pad" style="padding:24px 36px 0 36px;'
-            "font-family:'Segoe UI',Helvetica,Arial,sans-serif;\">"
-            '<div style="font-size:14px;font-weight:700;color:#1f2854;padding-bottom:2px;">'
-            '<span style="color:#01b88e;">&#9993;</span>&nbsp; Suggested Outreach</div>'
-            '</td></tr>'
-            '<tr><td class="sr-pad" style="padding:8px 36px 20px 36px;">'
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
-            " style=\"font-family:'Segoe UI',Helvetica,Arial,sans-serif;border-collapse:collapse;\">"
-            f'{rows_html}</table></td></tr>'
-        )
+        blocks += L.section("Suggested outreach", "&#9993;", L.TEAL)
+        blocks += L.icon_rows([
+            ("&#8594;", L.TEAL,
+             f'<strong style="color:{L.INK};">{_esc(o.owner_name)}</strong>'
+             + (f' on {L.mono(o.risk_id)}' if o.risk_id else "") + f': {_esc(o.message)}')
+            for o in payload.outreach
+        ])
 
-    return (
-        '<!DOCTYPE html>'
-        '<html lang="en" xmlns="http://www.w3.org/1999/xhtml">'
-        '<head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-        '<title>Your Daily Risk Brief</title>'
-        '<style>'
-        '@media only screen and (max-width:600px){'
-        '.sr-container{width:100%!important}.sr-pad{padding-left:22px!important;padding-right:22px!important}'
-        '.sr-greeting{font-size:26px!important}}'
-        'a{text-decoration:none}'
-        '</style></head>'
-        '<body style="margin:0;padding:0;background-color:#f4f6fa;">'
-
-        # preheader
-        f'<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:#f4f6fa;opacity:0;">'
-        f"Today's risk posture — {preheader}. {crit_count} items need attention before committee."
-        f'</div>'
-
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f6fa;">'
-        '<tr><td align="center" style="padding:32px 16px;">'
-
-        # card
-        '<table role="presentation" class="sr-container" width="600" cellpadding="0" cellspacing="0" border="0"'
-        ' style="width:600px;max-width:600px;background-color:#ffffff;border:1px solid #e6eaf2;border-radius:16px;overflow:hidden;">'
-
-        # header
-        '<tr><td class="sr-pad" style="padding:28px 36px 20px 36px;border-bottom:1px solid #eef1f6;">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td width="46" valign="middle" style="width:46px;">'
-        '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td width="46" height="46" align="center" valign="middle"'
-        ' style="width:46px;height:46px;background-color:#141c3a;border-radius:50%;color:#ffffff;'
-        'font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;letter-spacing:.5px;">SR</td>'
-        '</tr></table></td>'
-        '<td valign="middle" style="padding-left:14px;font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;">'
-        f'<div style="font-size:15px;font-weight:700;color:#1f2854;line-height:1.3;">{ws_name} · Daily Risk Brief</div>'
-        f'<div style="font-size:13px;color:#9aa4b8;line-height:1.3;">to {first_name}</div>'
-        '</td></tr></table></td></tr>'
-
-        # greeting
-        '<tr><td class="sr-pad" style="padding:30px 36px 4px 36px;font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;">'
-        f'<div class="sr-greeting" style="font-size:30px;font-weight:700;color:#141c3a;line-height:1.2;">{greeting}.</div>'
-        '<div style="font-size:15px;color:#9aa4b8;line-height:1.5;margin-top:6px;">Today\'s risk posture — overnight changes</div>'
-        '</td></tr>'
-
-        # signal rows
-        '<tr><td class="sr-pad" style="padding:22px 36px 6px 36px;">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
-        f'{signal_rows_html}'
-        '</table></td></tr>'
-
-        # recommended callout or empty daily
-        + callout_html
-
-        # tables
-        + volatile_block + hc_block + stale_block
-
-        # outreach
-        + outreach_block
-
-        # CTA
-        + '<tr><td class="sr-pad" align="center" style="padding:34px 36px 12px 36px;font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;">'
-        '<div style="font-size:13.5px;color:#9aa4b8;line-height:1.5;padding-bottom:18px;">Review and action all risks in your register.</div>'
-        '<a href="https://app.smartrisksheets.com"'
-        ' style="display:inline-block;background-color:#141c3a;color:#ffffff;font-size:14px;font-weight:700;padding:13px 28px;border-radius:10px;">'
-        'Open Risk Register &#8594;</a>'
-        '</td></tr>'
-
-        # footer
-        + '<tr><td class="sr-pad" style="padding:26px 36px 30px 36px;border-top:1px solid #eef1f6;font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;">'
-        '<div style="font-size:12px;color:#9aa4b8;line-height:1.6;">'
-        'Sent by SmartRisk Sheets Technologies Limited · RC 9170218 · NDPC/DCP/12625<br>'
-        "You're receiving this because daily briefs are enabled for your account."
-        '</div></td></tr>'
-
-        + '</table></td></tr></table></body></html>'
+    body = (
+        L.eyebrow(f"{ws} · {cadence} Risk Brief{when}" if ws else f"{cadence} Risk Brief{when}")
+        + L.h1(f"{greet}, {first}." if first else f"{greet}.")
+        + L.lead("Here's what changed overnight, and what to look at first.")
+        + L.stats(tiles)
+        + signal_html
+        + callout
+        + blocks
+        + L.button(L.app_url("/risks"), "Open the risk register")
+        + L.para("You can change the time and recipients of this brief in Settings.", small=True, bottom=0)
+    )
+    pre = (payload.residual_change_summary or "").strip()
+    owner = f"{ws}'s" if ws else "your"
+    return L.card(
+        body,
+        preheader=pre or f"{n_updates} update{'s' if n_updates != 1 else ''} since the last brief.",
+        reason=f"You received this because {cadence.lower()} briefs are turned on for you in {owner} SmartRisk Pulse workspace.",
+        workspace=ws,
+        logo_url=meta.logo_url if meta else None,
+        title=f"{cadence} Risk Brief",
     )
 
 
@@ -805,90 +549,91 @@ def send_invite_email(
     workspace_name: str,
     role:           str,
     invite_link:    str = "",
+    logo_url:       str | None = None,
 ) -> None:
-    """
-    Sent to a newly added workspace member.
-    Notifies them they have been invited and what role they hold.
-    """
+    """Sent to a newly added workspace member (design 06)."""
     _init()
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
 
-    display_name = invitee_name.strip() if invitee_name.strip() else "there"
+    name = invitee_name.strip() or "there"
     role_display = "Admin" if role == "Owner" else role
+    ws = (workspace_name or "").strip()
     body = (
-        f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Hi {_esc(display_name)},</p>'
-        f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
-        f'<strong style="color:#1e293b;">{_esc(invited_by)}</strong> has added you to '
-        f'<strong style="color:#1e293b;">{_esc(workspace_name)}</strong> on SmartRisk GRC '
-        f'as a <strong style="color:#1F2854;">{_esc(role_display)}</strong>.</p>'
-        f'<div style="border-left:4px solid #01b88e;padding:14px 18px;background:#f0fdf9;'
-        f'border-radius:0 10px 10px 0;margin-bottom:28px;">'
-        f'<div style="font-size:14px;font-weight:700;color:#1F2854;">Your access is ready</div>'
-        f'<div style="font-size:13px;color:#475569;margin-top:4px;">'
-        f'Sign in with this email address to get started.</div>'
-        f'</div>'
-        f'<table cellpadding="0" cellspacing="0" border="0" style="margin-bottom:28px;">'
-        f'<tr><td style="background:#1F2854;border-radius:8px;padding:12px 26px;">'
-        f'<a href="{_esc(invite_link)}" style="font-size:14px;font-weight:700;'
-        f'color:#ffffff;text-decoration:none;">Set Up Your Account &#8594;</a>'
-        f'</td></tr></table>'
-        f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">The SmartRisk Team</strong></p>'
-        f'</td></tr>'
+        L.eyebrow("You're invited")
+        + L.h1(f"Join {ws} on SmartRisk Pulse")
+        + L.lead(f"Hi {_esc(name)}, {L.strong(invited_by)} has added you to the {L.strong(ws)} workspace.")
+        + L.details([("Workspace", _esc(ws)), ("Your role", _esc(role_display)), ("Added by", _esc(invited_by))])
+        + (L.button(invite_link, "Set up your account") if invite_link else "")
+        + L.section("What you'll find in Pulse")
+        + L.bullets([
+            "The risk register and incident log in one place",
+            "Follow-ups asking you about the risks and incidents you own",
+            "Reports for management and the board",
+        ])
+        + L.para("Sign in with this email address. If you weren't expecting this invitation, you can ignore it.", small=True)
+        + L.signoff("The SmartRisk Pulse team")
     )
     params: resend.Emails.SendParams = {
         "from":    settings.RESEND_FROM_EMAIL,
         "to":      [to],
         "subject": f"You've been added to {workspace_name} on SmartRisk",
-        "html":    _ext_wrap(workspace_name, body),
+        "html":    L.card(body, preheader=f"{invited_by} added you as {role_display}. Set up your account to get started.",
+                          reason=f"You received this because an admin of {ws} added this email address to their workspace.",
+                          workspace=ws, logo_url=logo_url),
     }
-    run_in_background(resend.Emails.send, params)
+    _send(params)
     logger.info("Invite email sent | to=%s | workspace=%s", to, workspace_name)
 
 
 def send_reset_email(to: str, reset_link: str, set_password: bool = False) -> None:
-    """Password reset email. Link expires in 15 minutes.
+    """Password reset email (designs 07 and 08). Link expires in 15 minutes.
     set_password=True words it for accounts with no password yet (Google sign-up or unaccepted invite)."""
-    intro = (
-        "Your SmartRisk Pulse account does not have a password yet. "
-        "If you signed up with Google, you can keep using Continue with Google. "
-        "To also sign in with your email and a password, click the button below to set one. "
-        if set_password else
-        "We received a request to reset your SmartRisk Pulse password. "
-        "Click the button below to set a new password. "
-    )
-    button  = "Set Password" if set_password else "Reset Password"
-    subject = "Set your SmartRisk Pulse password" if set_password else "Reset your SmartRisk Pulse password"
     _init()
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
+    if set_password:
+        heading = "Set a password for your account"
+        intro = ("Your SmartRisk Pulse account doesn't have a password yet. If you signed up with Google, you can "
+                 f"keep using {L.strong('Continue with Google')}. To also sign in with your email address and a "
+                 "password, set one now.")
+        label, subject = "Set password", "Set your SmartRisk Pulse password"
+        ignore = "Didn't ask for this? You can ignore this email. Nothing changes on your account."
+        why = "someone asked to set a password for this email address"
+        pre = "Add a password so you can sign in with your email address. Link valid for 15 minutes."
+    else:
+        heading = "Reset your password"
+        intro = ("We received a request to reset your SmartRisk Pulse password. "
+                 "Use the button below to choose a new one.")
+        label, subject = "Reset password", "Reset your SmartRisk Pulse password"
+        ignore = ("Didn't ask for this? You can ignore this email. Your password stays the same, "
+                  "and nobody can change it without this link.")
+        why = "someone asked to reset the password for this email address"
+        pre = "Use this link within 15 minutes to choose a new password."
     body = (
-        f'<tr><td style="padding:36px;">'
-        f'<p style="font-size:15px;color:#1e293b;margin:0 0 16px;">Hi there,</p>'
-        f'<p style="font-size:14px;color:#475569;line-height:1.7;margin:0 0 24px;">'
-        f'{intro}'
-        f'This link expires in <strong>15 minutes</strong>.</p>'
-        f'<table cellpadding="0" cellspacing="0" border="0" style="margin-bottom:28px;">'
-        f'<tr><td style="background:#1F2854;border-radius:8px;padding:12px 26px;">'
-        f'<a href="{reset_link}" style="font-size:14px;font-weight:700;'
-        f'color:#ffffff;text-decoration:none;">{button} &#8594;</a>'
-        f'</td></tr></table>'
-        f'<p style="font-size:13px;color:#94a3b8;margin:0 0 16px;">'
-        f'If you did not request this, you can safely ignore this email.</p>'
-        f'<p style="font-size:14px;color:#475569;margin:0;">Best regards,<br>'
-        f'<strong style="color:#1e293b;">The SmartRisk Team</strong></p>'
-        f'</td></tr>'
+        L.eyebrow("Account security")
+        + L.h1(heading)
+        + L.lead(intro)
+        + L.button(reset_link, label)
+        + L.callout("This link expires in 15 minutes", "If it has expired, ask for a new one from the sign-in page.", "warn")
+        + L.para(ignore, small=True)
+        + L.signoff("The SmartRisk Pulse team")
     )
     params: resend.Emails.SendParams = {
         "from":    settings.RESEND_FROM_EMAIL,
         "to":      [to],
         "subject": subject,
-        "html":    _ext_wrap("SmartRisk Pulse", body),
+        "html":    L.card(body, preheader=pre, reason=f"You received this because {why}."),
     }
-    run_in_background(resend.Emails.send, params)
+    _send(params)
     logger.info("Reset email sent | to=%s", to)
+
+
+def _age_text(age_hours: float) -> str:
+    if age_hours < 24:
+        h = int(age_hours)
+        return f"{h} hour{'s' if h != 1 else ''}"
+    return f"{round(age_hours / 24, 1)} days"
 
 
 def send_escalation_alert(
@@ -897,24 +642,40 @@ def send_escalation_alert(
     severity: str,
     age_hours: float,
     tenant_name: str,
+    title: str = "",
+    owner: str = "",
+    logo_url: str | None = None,
 ) -> bool:
-    """Send SLA breach escalation notification via Resend. True when sent."""
+    """SLA breach escalation to the workspace owner (design 09). True when sent."""
     _init()
-    age_display = f"{int(age_hours)}h" if age_hours < 24 else f"{round(age_hours / 24, 1)}d"
-    html = (
-        f"<p>An incident in <strong>{_esc(tenant_name)}</strong> has breached its SLA target.</p>"
-        f"<table style='border-collapse:collapse;margin:12px 0;'>"
-        f"<tr><td style='padding:4px 12px 4px 0;color:#5a6b8c;font-size:13px;'>Incident</td>"
-        f"<td style='padding:4px 0;font-weight:700;font-size:13px;'>{_esc(incident_id)}</td></tr>"
-        f"<tr><td style='padding:4px 12px 4px 0;color:#5a6b8c;font-size:13px;'>Severity</td>"
-        f"<td style='padding:4px 0;font-size:13px;'>{_esc(severity)}</td></tr>"
-        f"<tr><td style='padding:4px 12px 4px 0;color:#5a6b8c;font-size:13px;'>Open for</td>"
-        f"<td style='padding:4px 0;font-size:13px;'>{_esc(age_display)}</td></tr>"
-        f"</table>"
+    age = _age_text(age_hours)
+    ws = (tenant_name or "").strip()
+    rows: list[tuple[str, str]] = [("Incident", L.mono(incident_id))]
+    if title:
+        rows.append(("Title", _esc(title)))
+    rows.append(("Severity", L.pill(severity or "Not set", L.tone_for(severity))))
+    rows.append(("Open for", _esc(age)))
+    rows.append(("Owner", _esc(owner) if owner else "Not assigned"))
+    body = (
+        L.eyebrow("Escalation", "red")
+        + L.h1(f"{incident_id} has passed its resolution target")
+        + L.lead(f"An open incident in {L.strong(ws)} is overdue. As workspace owner, you're receiving this escalation.")
+        + L.callout(f"Open for {age}, past its target",
+                    "Check in with the owner today." if owner else "Assign an owner today.", "alert")
+        + L.details(rows)
+        + L.button(L.app_url(f"/incidents?incident={_url_quote(incident_id)}"), "Open the incident")
+        + L.para("Update the incident once you know where it stands, or agree a new target date with the owner.")
+        + L.signoff("SmartRisk Pulse")
+    )
+    html = L.card(
+        body,
+        preheader=f"{incident_id}, {severity} severity, open for {age} and past its target.",
+        reason=f"You received this because you are an owner of the {ws} workspace and auto-escalation is on.",
+        workspace=ws, logo_url=logo_url,
     )
     try:
         resend.Emails.send({
-            "from": "SmartRisk Pulse <noreply@smartrisksheets.com>",
+            "from": settings.RESEND_FROM_EMAIL or "SmartRisk Pulse <noreply@smartrisksheets.com>",
             "to": [to],
             "subject": f"[SmartRisk] SLA Breach — {incident_id} ({severity})",
             "html": html,
@@ -931,6 +692,12 @@ def _email_id(sent: object) -> str:
     return str(got) if got else ''
 
 
+def _owner_reason(workspace: str, many: bool) -> str:
+    ws = (workspace or "").strip() or "Your organisation"
+    return (f"You received this because {ws} named you as the owner of "
+            f"{'these records' if many else 'this record'} in SmartRisk Pulse.")
+
+
 def send_owner_request_email(
     *,
     to: str,
@@ -944,8 +711,9 @@ def send_owner_request_email(
     due: str,
     ask: str,
     reason: str,
+    logo_url: str | None = None,
 ) -> str | None:
-    """Owner follow-up email: reference, title, why, rating, due date and one Respond button.
+    """Owner follow-up email (design 10): reference, title, why, rating, due date and one Respond button.
 
     No description, notes or figures, because the owner may be outside the organisation.
     Returns Resend's email id ('' if Resend gave none) when accepted, None when not sent.
@@ -956,34 +724,29 @@ def send_owner_request_email(
     noun = 'risk' if record_type == 'risk' else 'incident'
     rating_label = 'Rating' if record_type == 'risk' else 'Severity'
     due_label = 'Target date' if record_type == 'risk' else 'Resolve by'
-
-    def _row(label: str, value: str) -> str:
-        return (
-            f"<tr><td style='padding:4px 14px 4px 0;color:#5a6b8c;font-size:13px;'>{_esc(label)}</td>"
-            f"<td style='padding:4px 0;font-size:13px;color:#1F2854;'>{_esc(value)}</td></tr>"
-        )
-
     body = (
-        '<tr><td style="padding:28px 36px;">'
-        f'<p style="font-size:15px;color:#1F2854;margin:0 0 10px;font-weight:700;">Action needed on {noun} {_esc(ref)}</p>'
-        f'<p style="font-size:14px;color:#334155;margin:0 0 14px;">{_esc(reason)}</p>'
-        "<table style='border-collapse:collapse;margin:0 0 16px;'>"
-        + _row('Reference', ref) + _row('Title', title) + _row(rating_label, rating or 'Not set')
-        + _row(due_label, due) +
-        '</table>'
-        f'<p style="font-size:14px;color:#334155;margin:0 0 20px;">{_esc(ask)}</p>'
-        f'<a href="{_esc(url)}" style="display:inline-block;background:#01b88e;color:#ffffff;'
-        'padding:12px 26px;border-radius:10px;font-size:14px;font-weight:700;text-decoration:none;">Respond</a>'
-        f'<p style="font-size:12px;color:#94a3b8;margin:18px 0 0;">This link works for {days} days and only for this {noun}.'
-        ' The full record is behind the link.</p>'
-        '</td></tr>'
+        L.eyebrow("Action needed")
+        + L.h1(f"Action needed on {noun} {ref}")
+        + L.lead(_esc(ask))
+        + L.details([
+            ("Reference", L.mono(ref)),
+            ("Title", _esc(title)),
+            (rating_label, L.pill(rating, L.tone_for(rating)) if rating else "Not set"),
+            (due_label, _esc(due or "Not set")),
+            ("Why you", _esc(reason)),
+        ])
+        + L.button(url, "Respond now")
+        + L.para(f"It takes about a minute. The link works for {days} days and only for this {noun}. "
+                 "The full record is behind the link.", small=True)
+        + L.signoff(_team(workspace))
     )
     try:
         sent = resend.Emails.send({
             "from": settings.RESEND_FROM_EMAIL,
             "to": [to],
             "subject": f"[{workspace}] Action needed: {ref}",
-            "html": _ext_wrap(_esc(workspace), body),
+            "html": L.card(body, preheader=f"{title}: {reason}" if reason else title,
+                           reason=_owner_reason(workspace, False), workspace=workspace, logo_url=logo_url),
         })
     except Exception:
         logger.warning("send_owner_request_email failed | ref=%s", ref)
@@ -991,62 +754,60 @@ def send_owner_request_email(
     return _email_id(sent)
 
 
-def send_owner_summary_email(*, to: str, workspace: str, items: list[dict[str, Any]], days: int) -> str | None:
-    """One daily email per owner: each item with its reference, title, why, rating, due date
-    and its own Respond button. Reminders are marked. Same minimal content rule as
-    send_owner_request_email. Returns Resend's email id ('' if none given), None when not sent.
+def send_owner_summary_email(
+    *, to: str, workspace: str, items: list[dict[str, Any]], days: int, logo_url: str | None = None,
+) -> str | None:
+    """One daily email per owner (designs 11 and 12): each item with its reference, title, why,
+    rating, due date and its own Respond button. Reminders are marked. Same minimal content rule
+    as send_owner_request_email. Returns Resend's email id ('' if none given), None when not sent.
     """
     if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL or not to or not items:
         return None
     _init()
-    blocks: list[str] = []
+    cards: list[str] = []
     for it in items:
         is_risk = it.get('record_type') == 'risk'
-        noun = 'Risk' if is_risk else 'Incident'
-        tag = (
-            '<span style="display:inline-block;background:#fdedd3;color:#7a5217;font-size:11px;'
-            'font-weight:700;padding:2px 8px;border-radius:6px;margin-left:6px;">Reminder</span>'
-            if it.get('reminder') else ''
+        rating = str(it.get('rating') or '')
+        tag = (L.pill("Reminder", "medium") + "&nbsp; " if it.get('reminder') else "") + _esc(str(it.get("reason", "")))
+        meta = (
+            f"{'Rating' if is_risk else 'Severity'}: {_esc(rating or 'Not set')} · "
+            f"{'Target date' if is_risk else 'Resolve by'}: {_esc(str(it.get('due') or 'Not set'))}"
         )
-        meta = ' · '.join(_esc(v) for v in (
-            f"{'Rating' if is_risk else 'Severity'}: {it.get('rating') or 'Not set'}",
-            f"{'Target date' if is_risk else 'Resolve by'}: {it.get('due') or 'Not set'}",
-        ))
-        blocks.append(
-            '<div style="border:1px solid #dde3f0;border-radius:10px;padding:14px 16px;margin:0 0 12px;">'
-            f'<p style="font-size:13px;color:#5a6b8c;margin:0 0 4px;">{noun} {_esc(str(it.get("ref", "")))}{tag}</p>'
-            f'<p style="font-size:14px;color:#1F2854;font-weight:700;margin:0 0 6px;">{_esc(str(it.get("title", "")))}</p>'
-            f'<p style="font-size:13px;color:#334155;margin:0 0 6px;">{_esc(str(it.get("reason", "")))}</p>'
-            f'<p style="font-size:12px;color:#5a6b8c;margin:0 0 10px;">{meta}</p>'
-            f'<a href="{_esc(str(it.get("url", "")))}" style="display:inline-block;background:#01b88e;color:#ffffff;'
-            'padding:9px 20px;border-radius:9px;font-size:13px;font-weight:700;text-decoration:none;">Respond</a>'
-            '</div>'
-        )
+        cards.append(L.item_card('Risk' if is_risk else 'Incident', str(it.get("ref", "")), str(it.get("title", "")),
+                                 tag, meta, str(it.get("url", "")), "Respond"))
     n = len(items)
     reminders = sum(1 for it in items if it.get('reminder'))
-    lead = (
-        f'{n} item{"s" if n != 1 else ""} need{"" if n != 1 else "s"} your response'
-        + (f', including {reminders} reminder{"s" if reminders != 1 else ""}' if reminders else '')
-    )
+    all_reminders = reminders == n
+    if all_reminders:
+        head = f'{n} item{"s are" if n != 1 else " is"} still waiting for your response'
+        intro = "We asked about this earlier and have not had an answer yet. A quick answer keeps the register accurate."
+        tail = "If someone else owns this now, say so in your response and the risk team will reassign it."
+    else:
+        head = (f'{n} item{"s" if n != 1 else ""} need{"" if n != 1 else "s"} your response'
+                + (f', including {reminders} reminder{"s" if reminders != 1 else ""}' if reminders else ''))
+        intro = "Each answer takes about a minute." + (" Start with the one at the top." if n > 1 else "")
+        tail = (f"Each link works for {days} days and only for its own item. "
+                "A link from an earlier email for the same item still works.")
     body = (
-        '<tr><td style="padding:28px 36px;">'
-        f'<p style="font-size:15px;color:#1F2854;margin:0 0 6px;font-weight:700;">{_esc(lead)}</p>'
-        '<p style="font-size:14px;color:#334155;margin:0 0 16px;">Each answer takes about a minute.</p>'
-        + ''.join(blocks) +
-        f'<p style="font-size:12px;color:#94a3b8;margin:6px 0 0;">Each link works for {days} days and only for its own item.'
-        ' If an earlier email had a link for the same item, that link still works. The full record is behind the link.</p>'
-        '</td></tr>'
+        L.eyebrow("Reminder" if all_reminders else "Your follow-ups for today")
+        + L.h1(head)
+        + L.lead(_esc(intro))
+        + "".join(cards)
+        + L.para(_esc(tail), small=True)
+        + L.signoff(_team(workspace))
     )
     first = str(items[0].get('ref', ''))
     subject = f"[{workspace}] Action needed: {first}" if n == 1 else f"[{workspace}] Action needed: {n} items"
-    if reminders == n:
+    if all_reminders:
         subject = f"[{workspace}] Reminder: " + (first if n == 1 else f"{n} items need your response")
+    pre = "; ".join(f'{it.get("title", "")}: {it.get("reason", "")}' for it in items[:2])
     try:
         sent = resend.Emails.send({
             "from": settings.RESEND_FROM_EMAIL,
             "to": [to],
             "subject": subject,
-            "html": _ext_wrap(_esc(workspace), body),
+            "html": L.card(body, preheader=pre, reason=_owner_reason(workspace, n > 1),
+                           workspace=workspace, logo_url=logo_url),
         })
     except Exception:
         logger.warning("send_owner_summary_email failed | items=%d", n)
@@ -1080,6 +841,7 @@ async def send_brief_email(
     await asyncio.to_thread(resend.Emails.send, params)
     logger.info("Brief email sent | to=%s | subject=%s", to, subject)
 
+
 def send_payment_receipt_email(
     to: str,
     workspace_name: str,
@@ -1089,37 +851,33 @@ def send_payment_receipt_email(
     receipt_no: str,
     pdf_bytes: bytes,
 ) -> None:
-    """
-    Sends a payment receipt email with the PDF attached.
-    """
+    """Payment receipt with the PDF attached (design 13). SmartRisk-branded, workspace badge."""
     import base64
     _init()
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
 
     amount_str = f"{currency} {amount:,.2f}"
-    html_body  = f"""
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;background:#f6f8fa;padding:32px 0;">
-      <div style="background:#1F2854;padding:20px 32px;border-radius:10px 10px 0 0;">
-        <span style="font-size:18px;font-weight:800;color:#ffffff;">SmartRisk Pulse</span>
-        <span style="display:block;font-size:11px;font-weight:700;color:#01b88e;text-transform:uppercase;letter-spacing:0.08em;margin-top:3px;">Payment Receipt</span>
-      </div>
-      <div style="background:#ffffff;padding:32px;border-radius:0 0 10px 10px;border:1px solid #e2e8f0;border-top:none;">
-        <p style="font-size:13px;color:#64748b;margin:0 0 24px;">This receipt confirms the following payment recorded for <strong>{_esc(workspace_name)}</strong>.</p>
-        <div style="background:#f1f5f9;border-radius:8px;padding:20px 24px;margin-bottom:24px;">
-          <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Amount Paid</div>
-          <div style="font-size:30px;font-weight:900;color:#1F2854;">{amount_str}</div>
-        </div>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;">
-          <tr><td style="padding:8px 0;color:#64748b;border-bottom:1px solid #e2e8f0;">Receipt No.</td><td style="padding:8px 0;font-weight:600;color:#1F2854;text-align:right;border-bottom:1px solid #e2e8f0;">{receipt_no}</td></tr>
-          <tr><td style="padding:8px 0;color:#64748b;border-bottom:1px solid #e2e8f0;">Workspace</td><td style="padding:8px 0;font-weight:600;color:#1F2854;text-align:right;border-bottom:1px solid #e2e8f0;">{_esc(workspace_name)}</td></tr>
-          <tr><td style="padding:8px 0;color:#64748b;">Payment Date</td><td style="padding:8px 0;font-weight:600;color:#1F2854;text-align:right;">{paid_at}</td></tr>
-        </table>
-        <p style="font-size:12px;color:#94a3b8;margin-top:28px;">The full receipt PDF is attached to this email. Keep it for your records.</p>
-      </div>
-      <p style="text-align:center;font-size:11px;color:#94a3b8;margin-top:20px;">SmartRisk Pulse &mdash; Confidential</p>
-    </div>
-    """
+    file_name = f"receipt-{receipt_no.lower()}.pdf"
+    body = (
+        L.eyebrow("Payment receipt")
+        + L.h1("Thank you for your payment")
+        + L.lead(f"This confirms the payment recorded for the {L.strong(workspace_name)} workspace.")
+        + L.money_box("Amount paid", amount_str)
+        + L.details([("Receipt number", L.mono(receipt_no)), ("Workspace", _esc(workspace_name)),
+                     ("Payment date", _esc(paid_at))])
+        + L.attachment(file_name, "Your full receipt is attached. Keep it for your records.")
+        + L.para(f"Questions about this payment? Email {L.link('mailto:info@smartrisksheets.com', 'info@smartrisksheets.com')}.",
+                 small=True)
+        + L.signoff("The SmartRisk Pulse team")
+    )
+    html_body = L.card(
+        body,
+        preheader=f"Receipt {receipt_no} for {amount_str}. PDF attached.",
+        reason="You received this receipt because a payment was recorded for this workspace. "
+               "Replies to this address are not read.",
+        badge=workspace_name, not_read=False, title="Payment receipt",
+    )
 
     pdf_b64 = base64.b64encode(pdf_bytes).decode()
     params: resend.Emails.SendParams = {
@@ -1129,13 +887,14 @@ def send_payment_receipt_email(
         "html":        html_body,
         "attachments": [
             {
-                "filename": f"receipt-{receipt_no.lower()}.pdf",
+                "filename": file_name,
                 "content":  pdf_b64,
             }
         ],
     }
-    run_in_background(resend.Emails.send, params)
+    _send(params)
     logger.info("Receipt email sent | to=%s | workspace=%s", to, workspace_name)
+
 
 def send_trial_expiry_reminder(
     to: str,
@@ -1143,57 +902,36 @@ def send_trial_expiry_reminder(
     days_remaining: int,
     reminder_num: int,
 ) -> None:
+    """Trial ended notice to the workspace owner (design 14). SmartRisk-branded, workspace badge."""
     _init()
     if not settings.RESEND_FROM_EMAIL:
         raise ServerError("Email sending is not set up on the server.")
 
     day_word = "day" if days_remaining == 1 else "days"
+    left = f"{days_remaining} {day_word} left"
     subject = f"Action required: your SmartRisk trial for {workspace_name} has expired"
-    urgency = f"{days_remaining} {day_word} left to upgrade."
-    body_line = (
-        f"If the workspace is not upgraded within <strong>{days_remaining}</strong> {day_word}, "
-        "it may be permanently deleted, together with all its risks, incidents, reports, and audit logs."
+    mailto = f"mailto:info@smartrisksheets.com?subject=Upgrade%20request%3A%20{_url_quote(workspace_name)}"
+    body = (
+        L.eyebrow("Trial ended", "red" if days_remaining <= 2 else "amber")
+        + L.h1(f"Keep {workspace_name}'s risk data: {left}")
+        + L.lead(f"Your SmartRisk Pulse trial for {L.strong(workspace_name)} has ended. Your data is safe for now.")
+        + L.callout(left, "If the workspace isn't upgraded in time, it may be permanently deleted, with all its "
+                          "risks, incidents, reports and audit logs.", "alert" if days_remaining <= 2 else "warn")
+        + L.button(mailto, "Upgrade my workspace")
+        + L.para("The button opens an email to our team. We'll reply and take it from there.", small=True)
+        + L.para(f"This is reminder {int(reminder_num)} of 4. If you think this is a mistake, email "
+                 f"{L.link('mailto:info@smartrisksheets.com', 'info@smartrisksheets.com')}.", small=True)
+        + L.signoff("The SmartRisk Pulse team")
     )
-
-    urgency_color = "#dc2626" if days_remaining <= 2 else "#f59e0b" if days_remaining <= 7 else "#1F2854"
-
-    html_body = f"""
-    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;background:#f6f8fa;padding:32px 0;">
-      <div style="background:#1F2854;padding:20px 32px;border-radius:10px 10px 0 0;">
-        <span style="font-size:18px;font-weight:800;color:#ffffff;">SmartRisk Pulse</span>
-        <span style="display:block;font-size:11px;font-weight:700;color:#01b88e;text-transform:uppercase;letter-spacing:0.08em;margin-top:3px;">Trial Notice</span>
-      </div>
-      <div style="background:#ffffff;padding:32px;border-radius:0 0 10px 10px;border:1px solid #e2e8f0;border-top:none;">
-        <p style="font-size:22px;font-weight:800;color:{urgency_color};margin:0 0 8px;">{urgency}</p>
-        <p style="font-size:14px;color:#334155;margin:0 0 20px;">
-          Your SmartRisk Pulse trial for <strong>{_esc(workspace_name)}</strong> has expired.
-        </p>
-        <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:16px 20px;margin-bottom:24px;">
-          <p style="font-size:13px;color:#dc2626;margin:0;">{body_line}</p>
-        </div>
-        <p style="font-size:13px;color:#64748b;margin:0 0 24px;">
-          To keep your workspace, contact us to upgrade your plan. Your data stays intact during this period.
-        </p>
-        <a href="mailto:info@smartrisksheets.com?subject=Upgrade%20request%3A%20{_url_quote(workspace_name)}"
-           style="display:inline-block;background:#01b88e;color:#fff;font-weight:700;font-size:14px;
-                  padding:12px 28px;border-radius:8px;text-decoration:none;">
-          Contact us to upgrade
-        </a>
-        <p style="font-size:11px;color:#94a3b8;margin-top:28px;">
-          This is reminder {reminder_num} of 4. If you believe this is an error,
-          <a href="mailto:info@smartrisksheets.com" style="color:#01b88e;font-weight:700;text-decoration:none;">contact us at info@smartrisksheets.com</a>.
-        </p>
-      </div>
-    </div>
-    """
-
     params: resend.Emails.SendParams = {
         "from":    settings.RESEND_FROM_EMAIL,
         "to":      [to],
         "subject": subject,
-        "html":    html_body,
+        "html":    L.card(body, preheader=f"Upgrade within {days_remaining} {day_word} to keep your risks, incidents and reports.",
+                          reason="You received this because you own this workspace.", badge=workspace_name,
+                          title="Trial ended"),
     }
-    run_in_background(resend.Emails.send, params)
+    _send(params)
     logger.info(
         "Trial expiry reminder sent | to=%s | workspace=%s | reminder=%d | days_remaining=%d",
         to, workspace_name, reminder_num, days_remaining,
@@ -1202,26 +940,23 @@ def send_trial_expiry_reminder(
 # ── Ask Pulse content backlog ─────────────────────────────────────────────────
 
 def build_help_gaps_html(gaps: list, days: int) -> str:
-    """Weekly list of questions Ask Pulse could not answer. Query text is escaped."""
-    rows = "".join(
-        f'<tr><td style="padding:8px 10px;border-top:1px solid #e5e7eb;font-size:13px;color:#1e293b;">{_esc(g.query)}</td>'
-        f'<td style="padding:8px 10px;border-top:1px solid #e5e7eb;font-size:13px;text-align:right;">{g.searches}</td>'
-        f'<td style="padding:8px 10px;border-top:1px solid #e5e7eb;font-size:13px;text-align:right;">{g.emailed}</td>'
-        f'<td style="padding:8px 10px;border-top:1px solid #e5e7eb;font-size:13px;text-align:right;">{g.workspaces}</td></tr>'
-        for g in gaps
+    """Weekly list of questions Ask Pulse could not answer (design 15). Query text is escaped."""
+    n = len(gaps)
+    total = sum(int(g.searches) for g in gaps)
+    body = (
+        L.eyebrow("Ask Pulse · weekly")
+        + L.h1(f"{n} question{'s' if n != 1 else ''} Ask Pulse couldn't answer")
+        + L.lead(f"The last {int(days)} days, across all workspaces, most asked first. Each one is a help entry "
+                 "to write, or a keyword to add to an existing entry.")
+        + L.stats([(str(n), "Unanswered questions", L.NAVY), (str(total), "Searches in total", L.TEAL_TEXT)])
+        + L.grid([("Question", "left"), ("Searches", "right"), ("Emailed", "right"), ("Workspaces", "right")],
+                 [[f"“{g.query}”", str(g.searches), str(g.emailed), str(g.workspaces)] for g in gaps])
+        + L.para("“Emailed” counts how many times a user sent the question to the SmartRisk team from Ask Pulse.",
+                 small=True, bottom=0)
     )
-    head = "".join(
-        f'<th style="padding:8px 10px;background:#1F2854;color:#fff;font-size:12px;text-align:{a};">{t}</th>'
-        for t, a in (("Question", "left"), ("Searches", "right"), ("Emailed", "right"), ("Workspaces", "right"))
-    )
-    return (
-        '<tr><td style="padding:32px 36px;">'
-        '<p style="font-size:15px;font-weight:700;color:#1e293b;margin:0 0 8px;">What users asked that Ask Pulse could not answer</p>'
-        f'<p style="font-size:13px;color:#475569;line-height:1.6;margin:0 0 18px;">The last {days} days, all workspaces, '
-        'most asked first. Each line is a help entry to write, or a keyword to add to an existing one.</p>'
-        f'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr>{head}</tr>{rows}</table>'
-        '</td></tr>'
-    )
+    top = ", ".join(f"{g.query} ({g.searches})" for g in gaps[:2])
+    return L.card(body, preheader=top, reason="Internal report for the SmartRisk team. Sent automatically every Monday.",
+                  badge="Internal", not_read=False, title="Ask Pulse weekly")
 
 
 def send_help_gaps_email(to: str, gaps: list, days: int) -> None:
@@ -1232,7 +967,7 @@ def send_help_gaps_email(to: str, gaps: list, days: int) -> None:
         "from":    settings.RESEND_FROM_EMAIL,
         "to":      [to],
         "subject": f"Ask Pulse: {len(gaps)} unanswered question{'s' if len(gaps) != 1 else ''} this week",
-        "html":    _ext_wrap("SmartRisk Pulse", build_help_gaps_html(gaps, days)),
+        "html":    build_help_gaps_html(gaps, days),
     }
-    run_in_background(resend.Emails.send, params)
+    _send(params)
     logger.info("Help gaps email sent | to=%s | gaps=%d", to, len(gaps))

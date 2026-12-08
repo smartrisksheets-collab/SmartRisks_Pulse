@@ -8,6 +8,11 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-08: Every email is built on services/email_layout.py. Workspace emails lead with the workspace logo (first letter when none) and name, SmartRisk only in the footer; password, trial, receipt and internal emails stay SmartRisk-branded (user's choice). The report email follows the workspace rule, replacing the 2026-11-21 note that it stays SmartRisk-branded.
+- 2026-12-08: Public form submissions get an EXT-YYYY-NNNN reference (migration 084), one sequence per workspace through id_counters scope 'external', year in workspace time.
+- 2026-12-08: A returned public submission gets a "Submit again" button that opens the same public form; public submissions are not edited in place.
+- 2026-12-08: The report and brief emails show only figures present in their data, never sample values; email links use the app address (FRONTEND_URL), never a fixed domain.
+- 2026-12-08: The owner reply page and the Workspace PIN page show the workspace logo from Settings.
 - 2026-12-02: Every value typed by a person (public submitter, submission link, staff, workspace name) is HTML-escaped before it goes into an email body.
 - 2026-12-02: Every AI system prompt is built by services/settings.ai_system: base rules, the workspace currency (never $ or a conversion), then the workspace policy.
 - 2026-12-02: "Owner Follow-up" is shown as "Follow-ups" (sidebar, page, help); the route and the Settings tab name stay (user's choice).
@@ -2414,3 +2419,28 @@ Raised by: Partner feedback; the user confirmed it is a rename only.
 Options: Rename the label only, or also the route and Settings tab.
 Chosen: Sidebar label, page title and help entry only. The `/owner-follow-up` route stays so links in emails and the bell keep working; the Settings tab still reads Owner Follow-up because it configures owner emails.
 Why: A label change carries no risk to existing links.
+
+## Session 37: December 8, 2026: Partner Email Redesign
+
+**Decision: Email header branding (December 8, 2026)**
+Raised by: Partner's 18 email designs, which put the SmartRisk logo in every header with the workspace name as a badge.
+Options: SmartRisk logo with a workspace badge (as designed), or the workspace logo and name with SmartRisk only in the footer.
+Chosen: Workspace logo and name for workspace emails (user's choice on the decision card); the first letter on teal when no logo is set. Password reset and set, trial ended, payment receipt and the internal emails stay SmartRisk-branded. The report email now follows the workspace rule (the 2026-11-21 note kept it SmartRisk-branded).
+Why: The reader knows the workspace, not SmartRisk; account and billing emails are from SmartRisk itself.
+
+**Decision: A reference for public form submissions (December 8, 2026)**
+Raised by: Design 01 shows a short reference; public submissions only had a UUID.
+Options: Show the UUID, show no reference, or add an EXT-YYYY-NNNN reference with a migration.
+Chosen: Migration 084 adds `external_submissions.reference`, backfilled per workspace in date order, unique per workspace, numbered by `id_counters` scope `external` (one sequence across years like SUB references, year in workspace time).
+Why: A submitter can quote a short number to the risk team; the counter cannot hand out the same number twice.
+
+**Decision: "Submit again" instead of "Update my submission" (December 8, 2026)**
+Raised by: Design 03 had an "Update my submission" button; public submissions have no edit page or submitter login.
+Options: Build an edit link with a token, or link to the same public form.
+Chosen: "Submit again" opens the same public form for the workspace.
+Why: No new public write path to secure; the reviewer sees the new submission in the same queue.
+
+**Decision: Only real figures in summary emails (December 8, 2026)**
+Raised by: Designs 17 and 18 show sample figures (health 59, posture, bullets).
+Chosen: The report email shows executive-dashboard KPIs when present, else only the block figures present, posture cells only when present, and bullets from AI, the dashboard or derived. The brief tiles come from the payload. Links use FRONTEND_URL; the brief button had a fixed `app.smartrisksheets.com`.
+Why: An email must never show a number the workspace does not have.

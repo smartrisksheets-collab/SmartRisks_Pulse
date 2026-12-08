@@ -290,7 +290,7 @@ async def test_send_one_opens_with_hashed_token(session: AsyncSession, seed: dic
     assert req.expires_at is not None and req.sent_at is not None
     left = req.expires_at - datetime.now(timezone.utc)
     assert timedelta(days=13, hours=23) < left <= timedelta(days=14)
-    assert set(mail) == {"to", "workspace", "record_type", "url", "days", "ref", "title", "rating", "due", "ask", "reason"}
+    assert set(mail) == {"to", "workspace", "record_type", "url", "days", "ref", "title", "rating", "due", "ask", "reason", "logo_url"}
 
 
 @pytest.mark.asyncio

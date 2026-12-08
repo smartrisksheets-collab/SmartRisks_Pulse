@@ -645,6 +645,7 @@ async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
         record_type=str(req.record_type),
         url=respond_url(raw),
         days=LINK_DAYS,
+        logo_url=str(tenant.logo_url) if tenant is not None and tenant.logo_url else None,
         **ctx,
     )
     if sent is None:
@@ -743,13 +744,15 @@ async def run_daily_summary(db: AsyncSession, tenant: Tenant, now: datetime) -> 
         groups.setdefault(str(req.owner_email or ''), []).append((req, ctx, is_reminder))
 
     workspace = str(tenant.name or '')
+    logo_url = str(tenant.logo_url) if tenant.logo_url else None
     for to, items in groups.items():
         raws = [secrets.token_urlsafe(32) for _ in items]
         payload = [
             {**ctx, "record_type": str(req.record_type), "url": respond_url(raw), "reminder": rem}
             for (req, ctx, rem), raw in zip(items, raws)
         ]
-        email_id = await asyncio.to_thread(send_owner_summary_email, to=to, workspace=workspace, items=payload, days=LINK_DAYS)
+        email_id = await asyncio.to_thread(send_owner_summary_email, to=to, workspace=workspace, items=payload,
+                                           days=LINK_DAYS, logo_url=logo_url)
         for (req, _ctx, rem), raw in zip(items, raws):
             if email_id is None:
                 _count_failure(req)

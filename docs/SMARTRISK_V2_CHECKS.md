@@ -102,6 +102,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | G4 | Console has no errors other than the expected HTTP status lines. |
 | G5 | Every new email rendered to HTML and screenshotted. |
 | G6 | Look at each screenshot before handing over. Fix what is wrong, then shoot again. |
+| G7 | Emails are built from `services/email_layout.py` parts: workspace emails pass the workspace name and logo, links come from `app_url()` (FRONTEND_URL), colours from request data go through `safe_colour()`. |
 
 ## H. Delivery
 
@@ -176,3 +177,5 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-02 | F16 | Incident AI analysis was saved but vanished on reopen: the panel read a cached list row and context without it (partner report). |
 | 2026-12-02 | B5 | AI prompts never named the workspace currency, so the model wrote $ in a naira workspace (partner report). One prompt builder now adds it. |
 | 2026-12-02 | S5, S7 | Public form and submission link emails put the submitter's name, description and staff notes into HTML unescaped (found while listing every email). Escaped, tests in `test_email_escape.py`. |
+| 2026-12-08 | G7 | The brief button linked to a fixed `app.smartrisksheets.com`, not the configured app address (found while rebuilding the emails). Links now use `app_url()`. |
+| 2026-12-08 | S5 | Report KPI colours came from the request body into a style attribute (found in the redesign review). Now passed through `safe_colour()`. |

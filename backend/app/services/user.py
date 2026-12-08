@@ -157,6 +157,7 @@ async def add_member(
             workspace_name=str(tenant.name or "SmartRisk"),
             role=payload.role,
             invite_link=f"{settings.FRONTEND_URL.split(',')[0].strip()}/accept-invite?token={invite_token}",
+            logo_url=str(tenant.logo_url) if tenant.logo_url else None,
         )
     except Exception:
         logger.warning("Invite email failed | to=%s", payload.email)

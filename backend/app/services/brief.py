@@ -173,6 +173,7 @@ async def build_brief_payload(
             workspace_name=workspace_name,
             is_warming_up=is_warming_up,
             generated_at=today.isoformat(),
+            logo_url=str(tenant.logo_url) if tenant is not None and tenant.logo_url else None,
         ),
         greeting=greeting(local_now(tenant, today).hour),
         residual_change_summary=_build_preheader(daily_section, risks, bands),

@@ -2,6 +2,13 @@ import type { ModuleKey, PlanStage, UserRole, Permissions } from './api';
 
 export type { Permissions };
 
+// One row of GET /api/v1/workspaces (the fields the PIN page reads).
+export interface WorkspaceListRow {
+  id: string;
+  name: string;
+  logo_url: string | null;
+}
+
 export interface WorkspaceInfo {
   tenant_id: string;
   name: string;

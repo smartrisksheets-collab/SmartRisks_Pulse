@@ -4,6 +4,38 @@ Older session summaries moved out of `SMARTRISK_V2_BUILD.md`, which keeps only t
 
 ---
 
+### Session 34: November 30, 2026, Analytics Health and Pressure Score Cards, Wizard Panel Width
+
+Built on staging 1ced9b7 from partner Eddu's note "Analytics score cards: Health and Pressure, what to fix" (29 November 2026). The note confirmed both formulas are right; only labels and display changed. The user asked Claude to push both commits to staging.
+
+**Completed:**
+
+**1. Onboarding wizard panel width (1ced9b7)**
+- `frontend/src/index.css`: `.wiz-panel` max width 560px to 920px; `.wiz-content` padding 2.5rem 2rem at 1180px and below.
+
+**2. Health and Pressure score cards (7b4ecfd, notes in `fixes/analytics-score-cards-labels.md`)**
+- Backend (`services/dashboard.py`, `schemas/dashboard.py`): each `ScoreComponent` returns `contribution` (points after rescaled weights, half up to 1 decimal) and `detail` (what sits behind it). Health returns `status_note` ("Monitoring before the appetite cap"), `cap_note` (score not changed), `score_exact` and `dropped_note`. Pressure returns `backlog`, `backlog_text` ("9 of 18 (5 undecided, 4 past target)", overlap shown as "in both"), `score_exact`, `dropped_note` and `few_incidents_note` (1 to 4 open, `FEW_OPEN_INCIDENTS = 5`).
+- Pressure part "Open incident load" renamed "Overdue incidents" (weights unchanged). Help text updated, and says the appetite cap never changes the score.
+- `OverviewTab.tsx` and `ScoreBars` in `analytics/shared.tsx`: Health shows "59 · At Risk (Monitoring before the appetite cap)", Caps status and Missing data why lines; each part shows "adds N" and its detail, with a "Parts add up to" line. Pressure shows Overdue incidents, Risks past target date and Decision backlog rows, the few-incidents note, and Controls evidenced and Top owner under "Not counted in the score". No new CSS classes.
+
+**3. User limit per workspace 25 to 5 (notes in `fixes/user-limit-5.md`)**
+- Migration 077 (`sql/077_user_limit_5.sql` and `_down.sql`): `tenants.max_users` default 5, and workspaces still on 25 move to 5. Custom limits set in the admin panel are kept. The user confirmed no workspace has more than 5 active members.
+- `core/config.py` `MAX_USERS` 5 and `utils/constants.ts` `MAX_USERS` 5. New workspaces take `settings.MAX_USERS` in `services/onboarding.py`. The hardcoded 25 fallbacks in `services/settings.py` and `pages/Users.tsx` now use the constant. `test_join.py` helper default 5. `SMARTRISK_V2_SETUP.md` references updated.
+- Enforcement unchanged: `services/user.py` (invite, reactivate) and `services/join.py` (approve) already block at `tenant.max_users`.
+
+**Migrations:** 077 (user limit 5). Alembic head is 077.
+
+**Files changed this session:** `frontend/src/index.css` (1ced9b7); `backend/app/schemas/dashboard.py`, `backend/app/services/dashboard.py`, `backend/app/services/help_registry.py`, `backend/tests/test_dashboard_analytics.py`, `frontend/src/types/dashboard.ts`, `frontend/src/components/analytics/shared.tsx`, `frontend/src/components/analytics/OverviewTab.tsx` (7b4ecfd).
+
+**Checks (sandbox, fresh checkout of 1ced9b7):** 280 pytest pass on PostgreSQL 16 (2 new), ruff 0.8.0 clean, npm ci, lint (0 errors), tsc and build pass. The score cards were not checked in a browser.
+
+**Incomplete (first tasks next session):**
+1. Check Analytics, Overview on staging: the cap line, "adds N" per part, the "Parts add up to" line, the renamed Pressure rows, the backlog split and the few-incidents note (steps 1 to 4 in `fixes/analytics-score-cards-labels.md`).
+2. Check the wider wizard panel at 1280px and 1024px.
+3. Run `backend/alembic/versions/sql/077_user_limit_5.sql` in the Supabase SQL editor, then check a new workspace shows `/5` on Users and Invite disables at 5 active users.
+
+---
+
 ### Session 33: November 27, 2026, Onboarding Redesign (Setup Status, 3-Step Wizard, Profile, Join by Domain, Suggested Appetite)
 
 Built on staging 7d97d38 from partner Eddu's onboarding pack (7 screens and build notes). Delivered as 7 patches in `fixes/`, applied in this order. Claude did not commit or push.

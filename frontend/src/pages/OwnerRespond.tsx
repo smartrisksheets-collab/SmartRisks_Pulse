@@ -25,10 +25,14 @@ function ShieldIcon() {
   );
 }
 
-function Brandbar({ workspace }: { workspace: string }) {
+function Brandbar({ workspace, logoUrl }: { workspace: string; logoUrl: string | null }) {
+  // The workspace logo from Settings; the shield shows when there is none or it fails to load.
+  const [failed, setFailed] = useState(false);
   return (
     <div className="sf-brandbar">
-      <div className="sf-mark"><ShieldIcon /></div>
+      {logoUrl && !failed
+        ? <img className="sf-logo" src={logoUrl} alt={`${workspace || 'Workspace'} logo`} onError={() => setFailed(true)} />
+        : <div className="sf-mark"><ShieldIcon /></div>}
       <div>
         <strong className="sf-brand-name">{workspace || 'SmartRisk Pulse'}</strong>
         <span className="sf-brand-sub">Owner follow-up</span>
@@ -167,7 +171,7 @@ export default function OwnerRespond() {
   if (phase.kind === 'gone') return (
     <div className="sf-page">
       <div className="sf-wrap">
-        <Brandbar workspace="" />
+        <Brandbar workspace="" logoUrl={null} />
         <div className="sf-head" style={{ borderRadius: 14 }}>
           <div className="sf-invalid">
             <h2>This link is not available</h2>
@@ -184,7 +188,7 @@ export default function OwnerRespond() {
   if (phase.kind === 'done') return (
     <div className="sf-page">
       <div className="sf-wrap">
-        <Brandbar workspace={view.workspace} />
+        <Brandbar workspace={view.workspace} logoUrl={view.logo_url} />
         <div className="sf-head" style={{ borderRadius: 14 }}>
           <div className="sf-success">
             <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#01b88e"
@@ -204,7 +208,7 @@ export default function OwnerRespond() {
   return (
     <div className="sf-page">
       <div className="sf-wrap">
-        <Brandbar workspace={view.workspace} />
+        <Brandbar workspace={view.workspace} logoUrl={view.logo_url} />
 
         <div className="sf-head">
           <h1>Your {noun} needs a response</h1>

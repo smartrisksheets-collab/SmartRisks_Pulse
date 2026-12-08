@@ -38,6 +38,7 @@ export interface RespondAnswer {
 
 export interface RespondView {
   workspace: string;
+  logo_url: string | null;   // workspace logo from Settings
   record_type: 'risk' | 'incident';
   ref: string;
   title: string;

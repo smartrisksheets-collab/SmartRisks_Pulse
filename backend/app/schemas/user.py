@@ -65,6 +65,7 @@ class WorkspaceResponse(BaseModel):
     max_risks: int
     max_users: int
     currency_symbol: str
+    logo_url: str | None = None
 
     class Config:
         from_attributes = True

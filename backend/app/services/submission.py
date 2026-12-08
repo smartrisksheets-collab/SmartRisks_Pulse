@@ -21,6 +21,7 @@ from app.models.incident import Incident
 from app.models.rate_limit_counter import RateLimitCounter
 from app.models.risk import Risk
 from app.models.risk_submission import RiskSubmission
+from app.services import email_layout as L
 from app.models.submission_token import SubmissionToken
 from app.schemas.incident import IncidentCreate
 from app.schemas.risk import RiskCreate
@@ -131,32 +132,44 @@ def _init_resend() -> None:
     resend.api_key = settings.RESEND_API_KEY
 
 
-def _send_acknowledgement(sub: RiskSubmission) -> None:
+async def _brand(db: AsyncSession, workspace_id: object) -> tuple[str, str | None]:
+    """Workspace name and logo for the email header."""
+    tenant = await db.get(Tenant, workspace_id)
+    if tenant is None:
+        return "", None
+    return str(tenant.name or ""), (str(tenant.logo_url) if tenant.logo_url else None)
+
+
+def _link_reason(workspace: str) -> str:
+    who = f"{workspace}'s risk team" if workspace else "a risk team"
+    return f"You received this because you sent a submission to {who} through SmartRisk Pulse."
+
+
+def _send_acknowledgement(sub: RiskSubmission, workspace: str = "", logo_url: str | None = None) -> None:
+    """Submission link: received (design 04)."""
     try:
         _init_resend()
-        html = f"""
-        <div style="font-family:Inter,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
-          <div style="background:#1F2854;padding:20px 24px;border-radius:12px 12px 0 0;">
-            <span style="color:#01b88e;font-weight:900;font-size:18px;">SmartRisk Pulse</span>
-          </div>
-          <div style="background:#fff;padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
-            <p style="margin:0 0 12px;">Hi {_esc(str(sub.submitter_name or ''))},</p>
-            <p style="margin:0 0 12px;">
-              Your submission has been received. Your reference number is
-              <strong style="color:#1F2854;">{_esc(str(sub.reference or ''))}</strong>.
-            </p>
-            <p style="margin:0 0 12px;">
-              A member of the risk team will review your submission and follow up with an outcome.
-            </p>
-            <p style="margin:0;color:#64748b;font-size:13px;">Department: {_esc(str(sub.department or ''))}</p>
-          </div>
-        </div>
-        """
+        name = str(sub.submitter_name or "").strip()
+        ref = str(sub.reference or "")
+        rows = [("Reference", L.mono(ref))]
+        if sub.department:
+            rows.append(("Department", _esc(str(sub.department))))
+        body = (
+            L.eyebrow("Submission received")
+            + L.h1(f"Thank you, {name}." if name else "Thank you.")
+            + L.lead("We've got your submission. A member of the risk team will review it and let you know "
+                     "the outcome by email.")
+            + L.steps(["Received", "In review", "Outcome"], 1)
+            + L.details(rows)
+            + L.para("Keep the reference number. Quote it if you contact the risk team about this submission.", small=True)
+            + L.signoff(f"{workspace} Risk Team" if workspace else "The risk team")
+        )
         params: resend.Emails.SendParams = {
             "from":    settings.RESEND_FROM_EMAIL,
             "to":      [str(sub.submitter_email or '')],
-            "subject": f"Submission received — {str(sub.reference or '')}",
-            "html":    html,
+            "subject": f"Submission received — {ref}",
+            "html":    L.card(body, preheader=f"Reference {ref}. The risk team will email you the outcome.",
+                              reason=_link_reason(workspace), workspace=workspace, logo_url=logo_url),
         }
         run_in_background(resend.Emails.send, params)
     except Exception:
@@ -167,35 +180,32 @@ def _send_outcome_email(
     sub: RiskSubmission,
     outcome_label: str,
     note: str,
+    workspace: str = "",
+    logo_url: str | None = None,
 ) -> None:
+    """Submission link: outcome (design 05)."""
     try:
         _init_resend()
-        html = f"""
-        <div style="font-family:Inter,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
-          <div style="background:#1F2854;padding:20px 24px;border-radius:12px 12px 0 0;">
-            <span style="color:#01b88e;font-weight:900;font-size:18px;">SmartRisk Pulse</span>
-          </div>
-          <div style="background:#fff;padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
-            <p style="margin:0 0 12px;">Hi {_esc(str(sub.submitter_name or ''))},</p>
-            <p style="margin:0 0 12px;">
-              Your submission <strong style="color:#1F2854;">{_esc(str(sub.reference or ''))}</strong>
-              has been reviewed. Outcome: <strong>{_esc(outcome_label)}</strong>.
-            </p>
-            <p style="margin:0 0 12px;background:#f8fafc;border-left:3px solid #01b88e;
-                      padding:10px 14px;border-radius:0 8px 8px 0;">
-              {_esc(note or '')}
-            </p>
-            <p style="margin:0;color:#64748b;font-size:13px;">
-              Thank you for contributing to your organisation's risk management process.
-            </p>
-          </div>
-        </div>
-        """
+        name = str(sub.submitter_name or "").strip()
+        ref = str(sub.reference or "")
+        closed = outcome_label == "Not taken forward"
+        body = (
+            L.eyebrow("Submission reviewed")
+            + L.h1("Your submission has been reviewed")
+            + L.lead((f"Thank you, {_esc(name)}. " if name else "Thank you. ")
+                     + f"Here is what the risk team decided about {L.mono(ref)}.")
+            + L.steps(["Received", "In review", "Outcome"], 3)
+            + L.callout(f"Outcome: {outcome_label}", "", "warn" if closed else "good")
+            + (L.quote("Note from the risk team", note) if (note or "").strip() else "")
+            + L.para("Thank you for helping your organisation manage its risks.")
+            + L.signoff(f"{workspace} Risk Team" if workspace else "The risk team")
+        )
         params: resend.Emails.SendParams = {
             "from":    settings.RESEND_FROM_EMAIL,
             "to":      [str(sub.submitter_email or '')],
-            "subject": f"Submission outcome — {str(sub.reference or '')}",
-            "html":    html,
+            "subject": f"Submission outcome — {ref}",
+            "html":    L.card(body, preheader=f"Outcome: {outcome_label}.",
+                              reason=_link_reason(workspace), workspace=workspace, logo_url=logo_url),
         }
         run_in_background(resend.Emails.send, params)
     except Exception:
@@ -338,7 +348,7 @@ async def create_submission(
     await db.flush()
     await db.refresh(sub)
 
-    _send_acknowledgement(sub)
+    _send_acknowledgement(sub, *(await _brand(db, sub.workspace_id)))
 
     logger.info("Submission created | ref=%s | workspace=%s", reference, workspace_id)
     return PublicSubmitResponse(
@@ -473,7 +483,7 @@ async def triage_merge(
     await db.flush()
     await db.refresh(sub)
 
-    _send_outcome_email(sub, "Merged into existing risk", payload.note)
+    _send_outcome_email(sub, "Merged into existing risk", payload.note, *(await _brand(db, sub.workspace_id)))
     return RiskSubmissionResponse.model_validate(sub)
 
 
@@ -512,7 +522,7 @@ async def triage_reroute(
     await db.flush()
     await db.refresh(sub)
 
-    _send_outcome_email(sub, "Rerouted to incident register", payload.note)
+    _send_outcome_email(sub, "Rerouted to incident register", payload.note, *(await _brand(db, sub.workspace_id)))
     return RiskSubmissionResponse.model_validate(sub)
 
 
@@ -534,7 +544,7 @@ async def triage_close(
     await db.flush()
     await db.refresh(sub)
 
-    _send_outcome_email(sub, "Not taken forward", payload.note)
+    _send_outcome_email(sub, "Not taken forward", payload.note, *(await _brand(db, sub.workspace_id)))
     return RiskSubmissionResponse.model_validate(sub)
 
 
@@ -587,6 +597,7 @@ async def promote(
         sub,
         "Accepted into risk register",
         f"Your submission has been reviewed and added to the risk register as {risk_response.id}.",
+        *(await _brand(db, sub.workspace_id)),
     )
 
     return {"risk_id": risk_response.id, "reference": str(sub.reference or '')}
