@@ -53,13 +53,13 @@ export default function OwnerLoopSettings() {
     mutationFn: (vars: { key: string; enabled: boolean }) =>
       patchOwnerLoopSettings({ triggers: { [vars.key]: vars.enabled } }),
     onMutate: (vars) => { setSaving(vars.key); setMsg(""); },
-    onSuccess: (data) => { queryClient.setQueryData(QUERY_KEY, data); setMsg("Owner follow-up saved."); },
+    onSuccess: (data) => { queryClient.setQueryData(QUERY_KEY, data); setMsg("Follow-up saved."); },
     onError: () => setMsg("Save failed. Please try again."),
     onSettled: () => setSaving(null),
   });
 
-  if (query.isLoading) return <p className="muted small">Loading owner follow-up…</p>;
-  if (!query.data) return <p style={{ color: "#ef4444", fontSize: 13 }}>Failed to load owner follow-up settings.</p>;
+  if (query.isLoading) return <p className="muted small">Loading follow-up…</p>;
+  if (!query.data) return <p style={{ color: "#ef4444", fontSize: 13 }}>Failed to load follow-up settings.</p>;
 
   const risks = query.data.triggers.filter((t) => t.record_type === "risk");
   const incidents = query.data.triggers.filter((t) => t.record_type === "incident");
@@ -67,7 +67,7 @@ export default function OwnerLoopSettings() {
 
   return (
     <div className="settings-section">
-      <div className="settings-title">Owner Follow-up</div>
+      <div className="settings-title">Follow-up</div>
       <p className="muted small">
         When one of these happens, Pulse emails the owner a link to respond. Owner emails are set in
         Taxonomy, under Dept/Risk Owner. Each change is saved at once.

@@ -824,7 +824,7 @@ const TABS = [
   { id: "tax",     label: "Taxonomy",              icon: "tags"        },
   { id: "appetite", label: "Risk Appetite",        icon: "gauge"       },
   { id: "inc-sev", label: "Incident Severity & SLA", icon: "shield-alert" },
-  { id: "owner",   label: "Owner Follow-up",       icon: "bell"        },
+  { id: "owner",   label: "Follow-up",             icon: "bell"        },
   { id: "roles",   label: "Users & Roles",         icon: "users"       },
   { id: "ai",      label: "AI & Automation",       icon: "sparkles"    },
   { id: "brief",   label: "Risk Brief",            icon: "mail"        },

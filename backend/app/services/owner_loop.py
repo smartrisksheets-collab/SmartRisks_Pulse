@@ -144,7 +144,7 @@ async def update_settings(
 ) -> OwnerLoopSettingsResponse:
     unknown = sorted(k for k in patch.triggers if k not in TRIGGERS)
     if unknown:
-        raise ValidationError("Unknown owner follow-up triggers: " + ", ".join(unknown) + ".")
+        raise ValidationError("Unknown follow-up triggers: " + ", ".join(unknown) + ".")
     current = await enabled_triggers(db, tenant_id)
     changed = {k: v for k, v in patch.triggers.items() if current[k] != v}
     merged = {**current, **patch.triggers}
@@ -158,7 +158,7 @@ async def update_settings(
         words = ", ".join(f"{TRIGGERS[k][1]} {'on' if v else 'off'}" for k, v in sorted(changed.items()))
         db.add(AuditLog(
             tenant_id=tenant_id, user_email=user_email, action='UPDATE', module='Settings',
-            record_id='owner_loop', summary=f'Owner follow-up: {words}'[:200],
+            record_id='owner_loop', summary=f'Follow-up: {words}'[:200],
         ))
     await db.flush()
     return _settings_response(merged)

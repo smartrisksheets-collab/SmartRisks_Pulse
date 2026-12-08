@@ -103,7 +103,7 @@ async def test_settings_defaults_patch_and_isolation(session: AsyncSession, seed
     audits = (await session.execute(
         select(AuditLog.summary).where(AuditLog.tenant_id == a).where(AuditLog.record_id == "owner_loop")
     )).scalars().all()
-    assert audits == ["Owner follow-up: Risk escalated or over appetite off"]
+    assert audits == ["Follow-up: Risk escalated or over appetite off"]
     with pytest.raises(ValidationError):
         await svc.update_settings(session, a, OwnerLoopSettingsPatch(triggers={"made_up": True}), ACTOR)
 

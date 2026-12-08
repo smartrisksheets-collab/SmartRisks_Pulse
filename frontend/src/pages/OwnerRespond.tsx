@@ -35,7 +35,7 @@ function Brandbar({ workspace, logoUrl }: { workspace: string; logoUrl: string |
         : <div className="sf-mark"><ShieldIcon /></div>}
       <div>
         <strong className="sf-brand-name">{workspace || 'SmartRisk Pulse'}</strong>
-        <span className="sf-brand-sub">Owner follow-up</span>
+        <span className="sf-brand-sub">Follow-up</span>
       </div>
     </div>
   );
