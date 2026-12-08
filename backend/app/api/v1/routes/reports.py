@@ -61,6 +61,12 @@ async def _get_palette(db: AsyncSession, tenant_id: UUID) -> BrandPalette:
     return resolve_palette(ws)
 
 
+async def _logo_url(db: AsyncSession, tenant_id: UUID) -> str | None:
+    """The workspace logo address, for the report email header."""
+    tenant = await db.get(Tenant, tenant_id)
+    return str(tenant.logo_url) if tenant is not None and tenant.logo_url else None
+
+
 async def _fetch_logo_bytes(db: AsyncSession, tenant_id: UUID) -> bytes | None:
     import httpx
     result = await db.get(Tenant, tenant_id)
@@ -242,6 +248,7 @@ async def email_report(
             org_name=_org,
             pdf_bytes=pdf_bytes,
             file_name=filename,
+            logo_url=await _logo_url(db, tenant_id),
         )
         return {"data": {"sent": True}, "error": None, "meta": {}}
     except ValueError as exc:

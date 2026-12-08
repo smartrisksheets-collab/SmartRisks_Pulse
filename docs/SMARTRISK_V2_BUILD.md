@@ -16,8 +16,30 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 36, December 2, 2026: partner feedback polish (Follow-ups rename, wider and shorter review window, AI uses the workspace currency, incident AI analysis stays after closing the panel) pushed to staging, no migration. Previous: Session 35, December 1, 2026: owner response loop (Feature 2 of Eddu's brief) started; batches 1 to 4 (owner emails, triggers and send queue, owner response page, reminders and daily summary, migrations 078 to 081) on staging, batch 5 (Resend bounce webhook, plan-ended pause, migration 082) delivered as a patch. Previous: Session 34, November 30, 2026: Analytics Health and Pressure score cards explained (pushed in 7b4ecfd) the onboarding wizard panel widened (1ced9b7), and the user limit per workspace lowered from 25 to 5 (migration 077). Previous: Session 33, November 27, 2026 (onboarding redesign, migrations 072 to 076) and Session 32, November 21, 2026 (workspace brand colors, 246a4c2). Sessions 31 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Session 36 fixes on staging (Follow-ups label, review window, a ₦ figure in a new incident AI analysis, analysis still shown after closing and reopening the panel), then send the partner the transactional email list (Session 36 incomplete). Earlier: confirm batch 5 on staging (run SQL 082 in Supabase, add the Resend webhook and `RESEND_WEBHOOK_SECRET` on Render), then follow the click-by-click owner loop test script. Earlier open items: Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: check the Analytics Overview score cards on staging (Session 34 incomplete list), then run SQL 072 to 077 in Supabase before the backend deploys, then the Session 33 and Session 32 incomplete lists, then the Session 31 list in `docs/session_archive.md`.
+**Status:** Session 37, December 8, 2026: partner email redesign (all 18 emails on one layout, workspace logo in the header), EXT reference for public form submissions (migration 084) and the workspace logo on the owner reply and PIN pages, pushed to staging. Previous: Session 36, December 2, 2026: partner feedback polish (Follow-ups rename, review window, AI currency, AI analysis on reopen) and the email escaping fix on staging. Previous: Session 35, December 1, 2026: owner response loop batches 1 to 5 (migrations 078 to 083). Sessions 34 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 084 in Supabase staging, then send real test emails from staging (invite, password reset, public form submit and return, owner follow-up) and check them in Gmail and Outlook against /mnt/project-files/emails/redesign-built/. Then check the logo on the owner reply page and the Workspace PIN page. Earlier: the Session 36 checks (Follow-ups label, review window, ₦ in a new incident AI analysis) and the Session 35 owner loop test script.
+
+---
+
+### Session 37: December 8, 2026, Partner Email Redesign (18 Emails), EXT Reference, Workspace Logo on Owner Reply and PIN Pages
+
+Built on staging 311fef8 from the partner's 18 email designs (/mnt/project-files/emails/redesign/). Pushed to staging at the user's request, together with the workspace logo fix. Migration 084.
+
+**Completed:**
+- New `backend/app/services/email_layout.py`: one card for every email (header, 4px teal bar, body parts, footer with the reason and the company line). Workspace emails (public form, submission link, invite, escalation, owner follow-ups, brief, report) lead with the workspace logo from Settings (first letter on teal when none) and name; SmartRisk appears only in the footer. Password reset and set, trial ended, payment receipt (workspace name as a badge) and internal emails (Ask Pulse gaps, feedback) stay SmartRisk-branded. Every part escapes its text; `safe_colour()` keeps report colours from the request out of style attributes.
+- `services/email.py`, `services/submission.py` (submission link emails), `services/feedback.py` rebuilt on the layout. Callers pass the workspace logo (`external.py`, `submission.py`, `user.py`, `owner_loop.py`, `scheduler/jobs.py`, `routes/reports.py`, brief via `BriefMeta.logo_url`).
+- Migration 084 (`084_external_reference.sql` and `_down.sql`): `external_submissions.reference` (EXT-YYYY-NNNN), backfilled per workspace in date order, unique per workspace, id counter scope `external` seeded. New public submissions take the next number (`external._next_reference`, workspace local year); it shows in emails 01 to 03 and in the submit response (`reference`).
+- Returned public submission: the button is "Submit again" and opens the same public form (`/external/risk` or `/external/incident?workspace_id=`).
+- Report email: tiles, posture and summary only from the report data (executive-dashboard KPIs, else only the block figures present); posture cells only when present. Brief: tiles from the payload (updates, top band count, new incidents), the elevated risk action kept as a note, and the button now uses the app address (`FRONTEND_URL`) instead of the fixed `app.smartrisksheets.com`.
+- Escalation email now has the incident title, owner and an "Open the incident" link (`/incidents?incident=<id>`).
+- Workspace logo fix: owner reply page (`OwnerRespond.tsx`, `RespondView.logo_url`) and Workspace PIN page (`VerifyPin.tsx`, `WorkspaceResponse.logo_url`) show the workspace logo instead of a fixed SR badge.
+- Tests: `tests/test_email_redesign.py` (10), `tests/test_workspace_logo.py`, owner loop fakes accept `logo_url`. Full suite 403 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; SQL 084 run twice on seeded rows (backfill EXT-2025-0001, EXT-2026-0002, counter 2). Frontend lint (1 existing warning in `RecycleBinModal.tsx`) and build passed.
+- Previews of all 18 built emails (desktop and phone): /mnt/project-files/emails/redesign-built/.
+- "Owner Follow-up" now reads "Follow-up" everywhere it shows: the Settings tab and its title and messages (`Settings.tsx`, `OwnerLoopSettings.tsx`), the owner reply page subtitle (`OwnerRespond.tsx`), the help entry (`help_registry.py`) and the audit and error text in `owner_loop.py`. Route `/owner-follow-up` and code names unchanged.
+
+**Incomplete:**
+- Run SQL 084 in Supabase (staging, then prod before merge) before the backend deploys.
+- Send real test emails from staging (invite, password reset, public form submit and return) and check them in Gmail and Outlook.
 
 ---
 
@@ -31,9 +53,11 @@ Built on staging a424212 from the partner's WhatsApp feedback. Pushed to staging
 - AI currency: `services/settings.get_ai_config` now returns the workspace `currency` (`tenants.currency_symbol`, default ₦), and `services/settings.ai_system()` builds every AI system prompt (base rules, then the currency rule, then the workspace policy). Used by `ai_incident`, `ai_incident_page`, `ai_unified`, `ai_risk`, `ai_report` and `ai_executive` (which now also gets the workspace policy).
 - Incident AI analysis on reopen: the analysis was already saved on the incident (`ai_impact`, `ai_actions`), but the panel kept a cached copy without it. `IncidentPanel.tsx` now refreshes the incident queries after generating.
 - Tests: `tests/test_ai_currency.py` (5); full suite 385 passed before the new file.
+- Security (found while listing emails): names, descriptions and notes typed by public submitters, submission link users and staff were put into email HTML unescaped, so a public submitter could send live links or markup from the workspace's sender to any address. Escaped in `services/email.py` (public form confirmation, approved, returned, invite, payment receipt, header and footer), `services/submission.py` (received, outcome) and `services/feedback.py`. Tests: `tests/test_email_escape.py` (6, all fail without the fix); full suite 391 passed.
+- Email catalogue for the partner's redesign: /mnt/project-files/emails/SmartRisk-Email-Catalogue.pdf (18 emails, trigger, recipient, subject, template, preview) with each preview's HTML in previews/.
 
 **Incomplete:**
-- List of every transactional email (trigger, recipient, subject, template) with rendered previews for the partner's redesign.
+- Partner's email redesign: waiting for the designs back.
 
 ---
 
@@ -95,38 +119,6 @@ Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user 
 **Batches left:** none. Next: the click-by-click test script.
 
 **Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql`, `080_owner_responses.sql`, `081_owner_reminders.sql` and `082_owner_bounces.sql` and `083_owner_answer_bell.sql` in Supabase (staging, then production after main deploys). In Resend, add a webhook to `<API URL>/api/v1/webhooks/resend` (events: email.bounced, email.complained, email.suppressed) and put its signing secret in `RESEND_WEBHOOK_SECRET` on Render (staging, then production).
-
----
-
-### Session 34: November 30, 2026, Analytics Health and Pressure Score Cards, Wizard Panel Width
-
-Built on staging 1ced9b7 from partner Eddu's note "Analytics score cards: Health and Pressure, what to fix" (29 November 2026). The note confirmed both formulas are right; only labels and display changed. The user asked Claude to push both commits to staging.
-
-**Completed:**
-
-**1. Onboarding wizard panel width (1ced9b7)**
-- `frontend/src/index.css`: `.wiz-panel` max width 560px to 920px; `.wiz-content` padding 2.5rem 2rem at 1180px and below.
-
-**2. Health and Pressure score cards (7b4ecfd, notes in `fixes/analytics-score-cards-labels.md`)**
-- Backend (`services/dashboard.py`, `schemas/dashboard.py`): each `ScoreComponent` returns `contribution` (points after rescaled weights, half up to 1 decimal) and `detail` (what sits behind it). Health returns `status_note` ("Monitoring before the appetite cap"), `cap_note` (score not changed), `score_exact` and `dropped_note`. Pressure returns `backlog`, `backlog_text` ("9 of 18 (5 undecided, 4 past target)", overlap shown as "in both"), `score_exact`, `dropped_note` and `few_incidents_note` (1 to 4 open, `FEW_OPEN_INCIDENTS = 5`).
-- Pressure part "Open incident load" renamed "Overdue incidents" (weights unchanged). Help text updated, and says the appetite cap never changes the score.
-- `OverviewTab.tsx` and `ScoreBars` in `analytics/shared.tsx`: Health shows "59 · At Risk (Monitoring before the appetite cap)", Caps status and Missing data why lines; each part shows "adds N" and its detail, with a "Parts add up to" line. Pressure shows Overdue incidents, Risks past target date and Decision backlog rows, the few-incidents note, and Controls evidenced and Top owner under "Not counted in the score". No new CSS classes.
-
-**3. User limit per workspace 25 to 5 (notes in `fixes/user-limit-5.md`)**
-- Migration 077 (`sql/077_user_limit_5.sql` and `_down.sql`): `tenants.max_users` default 5, and workspaces still on 25 move to 5. Custom limits set in the admin panel are kept. The user confirmed no workspace has more than 5 active members.
-- `core/config.py` `MAX_USERS` 5 and `utils/constants.ts` `MAX_USERS` 5. New workspaces take `settings.MAX_USERS` in `services/onboarding.py`. The hardcoded 25 fallbacks in `services/settings.py` and `pages/Users.tsx` now use the constant. `test_join.py` helper default 5. `SMARTRISK_V2_SETUP.md` references updated.
-- Enforcement unchanged: `services/user.py` (invite, reactivate) and `services/join.py` (approve) already block at `tenant.max_users`.
-
-**Migrations:** 077 (user limit 5). Alembic head is 077.
-
-**Files changed this session:** `frontend/src/index.css` (1ced9b7); `backend/app/schemas/dashboard.py`, `backend/app/services/dashboard.py`, `backend/app/services/help_registry.py`, `backend/tests/test_dashboard_analytics.py`, `frontend/src/types/dashboard.ts`, `frontend/src/components/analytics/shared.tsx`, `frontend/src/components/analytics/OverviewTab.tsx` (7b4ecfd).
-
-**Checks (sandbox, fresh checkout of 1ced9b7):** 280 pytest pass on PostgreSQL 16 (2 new), ruff 0.8.0 clean, npm ci, lint (0 errors), tsc and build pass. The score cards were not checked in a browser.
-
-**Incomplete (first tasks next session):**
-1. Check Analytics, Overview on staging: the cap line, "adds N" per part, the "Parts add up to" line, the renamed Pressure rows, the backlog split and the few-incidents note (steps 1 to 4 in `fixes/analytics-score-cards-labels.md`).
-2. Check the wider wizard panel at 1280px and 1024px.
-3. Run `backend/alembic/versions/sql/077_user_limit_5.sql` in the Supabase SQL editor, then check a new workspace shows `/5` on Users and Invite disables at 5 active users.
 
 ---
 

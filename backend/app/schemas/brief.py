@@ -65,6 +65,7 @@ class BriefMeta(BaseModel):
     workspace_name: str
     is_warming_up: bool
     generated_at: str
+    logo_url: str | None = None   # workspace logo for the email header
 
 
 class BriefPayload(BaseModel):

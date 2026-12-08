@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import PermissionDeniedError, ResourceNotFoundError, ValidationError
@@ -33,7 +33,9 @@ from app.schemas.incident import IncidentCreate
 from app.models.audit_log import AuditLog
 from app.services import risk as risk_svc
 from app.services import incident as incident_svc
-from app.services.clock import latest_today
+from app.services.clock import latest_today, local_now
+from app.services.email_layout import app_url
+from app.services.id_counter import next_number
 from app.services.incident_severity import public_levels
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,31 @@ async def _get_tenant(db: AsyncSession, tenant_id: UUID) -> Tenant:
     if tenant is None:
         raise ResourceNotFoundError("Workspace not found")
     return tenant
+
+
+async def _next_reference(db: AsyncSession, tenant: Tenant) -> str:
+    """EXT-YYYY-NNNN for a public form submission (migration 084). One sequence per
+    workspace across years, like SUB references; the year is the workspace's local year."""
+    top = await db.scalar(
+        text("""
+            SELECT COALESCE(MAX(CAST(SUBSTRING(reference FROM '^EXT-[0-9]{4}-([0-9]+)$') AS INTEGER)), 0)
+            FROM external_submissions
+            WHERE tenant_id = CAST(:t AS uuid)
+        """),
+        {"t": str(tenant.id)},
+    )
+    n = await next_number(db, tenant.id, "external", int(top or 0))  # type: ignore[arg-type]
+    return f"EXT-{local_now(tenant).year}-{n:04d}"
+
+
+def _form_url(tenant_id: UUID | str, submission_type: str) -> str:
+    """The public form the submitter used, so a returned submission can be sent again."""
+    kind = "incident" if submission_type == "incident" else "risk"
+    return app_url(f"/external/{kind}?workspace_id={tenant_id}")
+
+
+def _logo(tenant: Tenant | None) -> str | None:
+    return str(tenant.logo_url) if tenant is not None and tenant.logo_url else None
 
 
 async def submit_risk(
@@ -59,6 +86,7 @@ async def submit_risk(
         id=uuid.uuid4(),
         tenant_id=tenant_id,
         submission_type="risk",
+        reference=await _next_reference(db, tenant),
         payload=payload.model_dump(),
         submitter_email=payload.submitter_email or None,
         status="PENDING",
@@ -78,11 +106,13 @@ async def submit_risk(
                 category=payload.category,
                 description=payload.description,
                 org_name=str(tenant.name or "SmartRisk GRC"),
+                reference=str(sub.reference or ""),
+                logo_url=_logo(tenant),
             )
         except Exception as exc:
             logger.warning("Submission confirmation email failed: %s", exc)
 
-    return ExternalSubmitResponse(id=str(sub.id), status="PENDING")
+    return ExternalSubmitResponse(id=str(sub.id), status="PENDING", reference=str(sub.reference or "") or None)
 
 
 async def submit_incident(
@@ -101,6 +131,7 @@ async def submit_incident(
         id=uuid.uuid4(),
         tenant_id=tenant_id,
         submission_type="incident",
+        reference=await _next_reference(db, tenant),
         payload=payload.model_dump(),
         submitter_email=payload.reporter_email or None,
         status="PENDING",
@@ -120,11 +151,13 @@ async def submit_incident(
                 category=payload.category,
                 description=payload.description,
                 org_name=str(tenant.name or "SmartRisk GRC"),
+                reference=str(sub.reference or ""),
+                logo_url=_logo(tenant),
             )
         except Exception as exc:
             logger.warning("Submission confirmation email failed: %s", exc)
 
-    return ExternalSubmitResponse(id=str(sub.id), status="PENDING")
+    return ExternalSubmitResponse(id=str(sub.id), status="PENDING", reference=str(sub.reference or "") or None)
 
 
 async def get_public_severity(db: AsyncSession, tenant_id: UUID) -> list[dict[str, str]]:
@@ -346,6 +379,9 @@ async def approve_submission(
                 category=str(p.get("category") or ""),
                 description=str(p.get("description") or ""),
                 org_name=org_name,
+                submission_type=sub_type,
+                reference=str(sub.reference or ""),
+                logo_url=_logo(tenant),
             )
         except Exception as exc:
             logger.warning("Approval email failed: %s", exc)
@@ -407,6 +443,9 @@ async def return_submission(
                 description=str(p.get("description") or ""),
                 return_message=return_message,
                 org_name=org_name,
+                form_url=_form_url(tenant_id, str(sub.submission_type or "risk")),
+                reference=str(sub.reference or ""),
+                logo_url=_logo(tenant),
             )
         except Exception as exc:
             logger.warning("Return email failed: %s", exc)

@@ -1,9 +1,10 @@
 // src/pages/VerifyPin.tsx
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { apiPost } from '../services/api';
+import { apiGet, apiPost } from '../services/api';
 import { useAuthStore } from '../store/authStore';
+import type { WorkspaceListRow } from '../types/auth';
 
 export default function VerifyPin() {
   const navigate = useNavigate();
@@ -15,6 +16,20 @@ export default function VerifyPin() {
   const [ok, setOk]         = useState('');
   const [loading, setLoading] = useState(false);
   const [isError, setIsError] = useState(false);
+  const [brand, setBrand] = useState<{ name: string; logo: string | null } | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const pendingId = claims?.pending_tenant_id;
+
+  // The workspace being opened: its logo from Settings, or its first letter.
+  useEffect(() => {
+    if (!pendingId) return;
+    apiGet<WorkspaceListRow[]>('/api/v1/workspaces')
+      .then(list => {
+        const ws = list.find(w => w.id === pendingId);
+        if (ws) setBrand({ name: ws.name, logo: ws.logo_url });
+      })
+      .catch(() => { /* keep the letter badge */ });
+  }, [pendingId]);
 
   if (claims?.active_tenant_id) return <Navigate to="/" replace />;
   if (!claims?.pending_tenant_id) return <Navigate to="/workspaces" replace />;
@@ -83,7 +98,11 @@ export default function VerifyPin() {
   return (
     <div className="pin-shell">
       <div className="pin-card">
-        <div className="pin-logo">SR</div>
+        <div className={`pin-logo${brand?.logo && !logoFailed ? ' pin-logo-img' : ''}`}>
+          {brand?.logo && !logoFailed
+            ? <img src={brand.logo} alt={`${brand.name} logo`} onError={() => setLogoFailed(true)} />
+            : (brand?.name.charAt(0).toUpperCase() || 'SR')}
+        </div>
         <h1 className="pin-title">Workspace PIN</h1>
         <p className="pin-sub">Enter the 6-digit PIN to access this workspace.</p>
 

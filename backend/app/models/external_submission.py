@@ -14,6 +14,7 @@ class ExternalSubmission(Base):
     payload = Column(JSONB, nullable=False)
     submitter_email = Column(String)
     status = Column(String, nullable=False, server_default="PENDING")
+    reference = Column(String(20))  # EXT-YYYY-NNNN, migration 084
     reviewed_by = Column(String)
     return_message = Column(String)
     reviewed_at = Column(DateTime(timezone=True))

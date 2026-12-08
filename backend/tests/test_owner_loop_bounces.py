@@ -84,7 +84,7 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Captures summary and urgent emails. Each gets a Resend-like id em_<n>."""
     sent: list[dict] = []
 
-    def summary(*, to: str, workspace: str, items: list[dict], days: int) -> str | None:
+    def summary(*, to: str, workspace: str, items: list[dict], days: int, logo_url: str | None = None) -> str | None:
         sent.append({"to": to, "items": items, "kind": "summary"})
         return f"em_{uuid.uuid4().hex[:8]}_{len(sent)}"
 

@@ -25,6 +25,7 @@ from app.models.audit_log import AuditLog
 from app.models.incident import Incident
 from app.models.owner_request import OwnerRequest
 from app.models.risk import Risk
+from app.models.tenant import Tenant
 from app.schemas.incident import IncidentCreate, IncidentUpdate
 from app.schemas.lookup import LookupPatch
 from app.schemas.owner_loop import RespondSubmit, ReviewDecision
@@ -132,6 +133,16 @@ async def test_view_shows_summary_only(session: AsyncSession, seed: dict) -> Non
     assert (view.ref, view.record_type, view.owner_name, view.workspace) == (rid, "risk", "Ada", "Respond Test")
     assert [a.key for a in view.answers] == ["accept_action", "propose_action", "already_done", "not_mine"]
     assert "Weekly checks" not in view.model_dump_json()
+    assert view.logo_url is None
+
+
+@pytest.mark.asyncio
+async def test_view_carries_workspace_logo(session: AsyncSession, seed: dict) -> None:
+    tid = await _tenant(session, seed)
+    await session.execute(update(Tenant).where(Tenant.id == tid).values(logo_url="https://cdn.example.com/logo.png"))
+    raw, _, _ = await _open(session, tid)
+    view = await svc.get_view(session, raw)
+    assert view.logo_url == "https://cdn.example.com/logo.png"
 
 
 @pytest.mark.asyncio

@@ -2,10 +2,12 @@
 import logging
 from uuid import UUID
 
+from html import escape as _esc
 import resend  # type: ignore
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import email_layout as L
 from app.services.offload import run_in_background
 
 from app.core.config import settings
@@ -72,45 +74,23 @@ def _send_founder_email(
 
     label = _EVENT_LABELS.get(event_key, event_key)
     stars = "\u2605" * rating + "\u2606" * (5 - rating)
-    rating_color = "#16a34a" if rating >= 4 else "#b45309" if rating >= 3 else "#dc2626"
-    comment_row = (
-        f'<tr>'
-        f'<td style="font-size:12px;color:#6b7280;padding-bottom:10px;vertical-align:top;">Comment</td>'
-        f'<td style="font-size:13px;color:#374151;padding-bottom:10px;line-height:1.5;">{comment}</td>'
-        f'</tr>'
-        if comment else ""
+    tone = "Positive" if rating >= 4 else "Neutral" if rating == 3 else "Low"
+    colour = "#047857" if rating >= 4 else "#b45309" if rating == 3 else "#be123c"
+    body = (
+        L.eyebrow("In-app feedback")
+        + L.h1(f"{rating} out of 5 after \u201c{label}\u201d")
+        + L.para(f'<span style="font-size:22px;letter-spacing:3px;color:{L.TEAL};">{stars}</span>&nbsp; '
+                 f'<strong style="color:{colour};">{rating}/5 \u00b7 {tone}</strong>')
+        + (L.quote("Comment", comment) if comment else "")
+        + L.details([("Workspace", _esc(workspace_name or "Not known")), ("User", _esc(user_email)),
+                     ("Moment", _esc(label))])
+        + L.para("Low ratings (1 or 2) are worth a personal reply within a day.", small=True, bottom=0)
     )
-    html = (
-        '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f4f7fb;font-family:Inter,Arial,sans-serif;">'
-        '<div style="max-width:480px;margin:28px auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">'
-        '<div style="background:#1F2854;padding:16px 20px;">'
-        '<div style="font-size:10px;font-weight:700;letter-spacing:.1em;color:#01b88e;text-transform:uppercase;margin-bottom:4px;">SmartRisk Pulse</div>'
-        f'<div style="font-size:17px;font-weight:800;color:#fff;">{label}</div>'
-        '</div>'
-        '<div style="padding:20px;">'
-        '<table width="100%" cellpadding="0" cellspacing="0">'
-        '<tr>'
-        '<td style="font-size:12px;color:#6b7280;width:90px;padding-bottom:10px;">Workspace</td>'
-        f'<td style="font-size:13px;color:#1F2854;font-weight:600;padding-bottom:10px;">{workspace_name}</td>'
-        '</tr>'
-        '<tr>'
-        '<td style="font-size:12px;color:#6b7280;padding-bottom:10px;">User</td>'
-        f'<td style="font-size:13px;color:#1F2854;font-weight:600;padding-bottom:10px;">{user_email}</td>'
-        '</tr>'
-        '<tr>'
-        '<td style="font-size:12px;color:#6b7280;padding-bottom:10px;">Rating</td>'
-        '<td style="padding-bottom:10px;">'
-        f'<span style="font-size:20px;color:#01b88e;letter-spacing:2px;">{stars}</span>'
-        f'<span style="font-size:13px;font-weight:700;color:{rating_color};margin-left:8px;">{rating}/5</span>'
-        '</td>'
-        '</tr>'
-        f'{comment_row}'
-        '</table>'
-        '</div>'
-        '<div style="padding:12px 20px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:11px;color:#94a3b8;text-align:center;">'
-        'SmartRisk Pulse \u00b7 Feedback Log'
-        '</div>'
-        '</div></body></html>'
+    html = L.card(
+        body,
+        preheader=(f"\u201c{comment}\u201d " if comment else "") + f"{user_email}, {workspace_name}.",
+        reason="Internal feedback log for the SmartRisk team. Reply to the user from your own inbox.",
+        badge="Internal", not_read=False, title="In-app feedback",
     )
 
     params: resend.Emails.SendParams = {

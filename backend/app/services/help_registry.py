@@ -552,7 +552,7 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
             keywords=["sla", "target", "breach", "overdue", "resolution time", "escalation"],
         ),
         HelpEntry(
-            id="owner-follow-up", group="Settings", title="Owner follow-up emails", kind="setting",
+            id="owner-follow-up", group="Settings", title="Follow-up emails", kind="setting",
             what="Emails that ask a risk or incident owner to respond when their item needs action.",
             how=(
                 "Choose which events email the owner: a risk escalated or over appetite, an action due in 7 days "
@@ -564,7 +564,7 @@ def build_help(m: MatrixConfigResponse) -> list[HelpEntry]:
                 "Awaiting owner tab; enter a corrected email in Taxonomy to start emailing them again. While the "
                 "workspace plan has ended, links and reminders pause and pick up again after renewal."
             ),
-            where="Settings › Owner Follow-up",
+            where="Settings › Follow-up",
             route="/settings?tab=owner", requires=MANAGE_SETTINGS,
             keywords=["owner email", "follow up", "notify owner", "reminder", "respond", "owner loop"],
             related=["owner-responses"],

@@ -144,7 +144,7 @@ async def update_settings(
 ) -> OwnerLoopSettingsResponse:
     unknown = sorted(k for k in patch.triggers if k not in TRIGGERS)
     if unknown:
-        raise ValidationError("Unknown owner follow-up triggers: " + ", ".join(unknown) + ".")
+        raise ValidationError("Unknown follow-up triggers: " + ", ".join(unknown) + ".")
     current = await enabled_triggers(db, tenant_id)
     changed = {k: v for k, v in patch.triggers.items() if current[k] != v}
     merged = {**current, **patch.triggers}
@@ -158,7 +158,7 @@ async def update_settings(
         words = ", ".join(f"{TRIGGERS[k][1]} {'on' if v else 'off'}" for k, v in sorted(changed.items()))
         db.add(AuditLog(
             tenant_id=tenant_id, user_email=user_email, action='UPDATE', module='Settings',
-            record_id='owner_loop', summary=f'Owner follow-up: {words}'[:200],
+            record_id='owner_loop', summary=f'Follow-up: {words}'[:200],
         ))
     await db.flush()
     return _settings_response(merged)
@@ -645,6 +645,7 @@ async def send_one(db: AsyncSession, req: OwnerRequest, today: date) -> str:
         record_type=str(req.record_type),
         url=respond_url(raw),
         days=LINK_DAYS,
+        logo_url=str(tenant.logo_url) if tenant is not None and tenant.logo_url else None,
         **ctx,
     )
     if sent is None:
@@ -743,13 +744,15 @@ async def run_daily_summary(db: AsyncSession, tenant: Tenant, now: datetime) -> 
         groups.setdefault(str(req.owner_email or ''), []).append((req, ctx, is_reminder))
 
     workspace = str(tenant.name or '')
+    logo_url = str(tenant.logo_url) if tenant.logo_url else None
     for to, items in groups.items():
         raws = [secrets.token_urlsafe(32) for _ in items]
         payload = [
             {**ctx, "record_type": str(req.record_type), "url": respond_url(raw), "reminder": rem}
             for (req, ctx, rem), raw in zip(items, raws)
         ]
-        email_id = await asyncio.to_thread(send_owner_summary_email, to=to, workspace=workspace, items=payload, days=LINK_DAYS)
+        email_id = await asyncio.to_thread(send_owner_summary_email, to=to, workspace=workspace, items=payload,
+                                           days=LINK_DAYS, logo_url=logo_url)
         for (req, _ctx, rem), raw in zip(items, raws):
             if email_id is None:
                 _count_failure(req)

@@ -90,6 +90,7 @@ class ExternalIncidentSubmit(BaseModel):
 class ExternalSubmitResponse(BaseModel):
     id:     str
     status: str
+    reference: str | None = None   # EXT-YYYY-NNNN (migration 084)
 
 
 # ── Auth-required schemas ─────────────────────────────────────────────────────

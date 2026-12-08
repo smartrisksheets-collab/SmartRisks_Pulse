@@ -46,6 +46,7 @@ class RespondAnswer(BaseModel):
 
 class RespondView(BaseModel):
     workspace: str
+    logo_url: str | None = None   # workspace logo from Settings, shown in the page header
     record_type: str
     ref: str
     title: str

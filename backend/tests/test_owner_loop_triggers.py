@@ -103,7 +103,7 @@ async def test_settings_defaults_patch_and_isolation(session: AsyncSession, seed
     audits = (await session.execute(
         select(AuditLog.summary).where(AuditLog.tenant_id == a).where(AuditLog.record_id == "owner_loop")
     )).scalars().all()
-    assert audits == ["Owner follow-up: Risk escalated or over appetite off"]
+    assert audits == ["Follow-up: Risk escalated or over appetite off"]
     with pytest.raises(ValidationError):
         await svc.update_settings(session, a, OwnerLoopSettingsPatch(triggers={"made_up": True}), ACTOR)
 
@@ -290,7 +290,7 @@ async def test_send_one_opens_with_hashed_token(session: AsyncSession, seed: dic
     assert req.expires_at is not None and req.sent_at is not None
     left = req.expires_at - datetime.now(timezone.utc)
     assert timedelta(days=13, hours=23) < left <= timedelta(days=14)
-    assert set(mail) == {"to", "workspace", "record_type", "url", "days", "ref", "title", "rating", "due", "ask", "reason"}
+    assert set(mail) == {"to", "workspace", "record_type", "url", "days", "ref", "title", "rating", "due", "ask", "reason", "logo_url"}
 
 
 @pytest.mark.asyncio

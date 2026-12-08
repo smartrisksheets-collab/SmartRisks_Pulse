@@ -981,6 +981,7 @@ tr.row-flash { animation: rowFlash 2.2s ease; }
 .sf-wrap { max-width: 640px; margin: 0 auto; }
 
 .sf-brandbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.sf-logo { height: 34px; width: auto; max-width: 140px; object-fit: contain; border-radius: 6px; flex-shrink: 0; }
 .sf-mark { width: 34px; height: 34px; border-radius: 8px; background: #141c3a; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .sf-brand-name { font-size: 14px; font-weight: 700; color: #141c3a; display: block; line-height: 1.3; }
 .sf-brand-sub { font-size: 11.5px; color: #5a6b8c; display: block; }
@@ -2708,6 +2709,8 @@ td .triage-draft { margin-left:6px; }
   display: flex; align-items: center; justify-content: center;
   margin: 0 auto 24px; font-size: 24px; font-weight: 900; color: #fff;
 }
+.pin-logo-img { background: #fff; border: 1px solid var(--line); overflow: hidden; }
+.pin-logo-img img { width: 100%; height: 100%; object-fit: contain; }
 .pin-title { font-size: 22px; font-weight: 700; color: #1F2854; margin-bottom: 8px; }
 .pin-sub   { font-size: 14px; color: #64748b; margin-bottom: 32px; line-height: 1.5; }
 .pin-row   { display: flex; gap: 10px; justify-content: center; margin-bottom: 24px; }
