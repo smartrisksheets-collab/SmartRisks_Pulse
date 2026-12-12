@@ -68,7 +68,8 @@ class ReportFacts:
             tr = r.treatment or "Unknown"
             by_treatment[tr]      = by_treatment.get(tr, 0) + 1
 
-        elevated    = sum(1 for r in risks if r.is_elevated)
+        elevated    = sum(1 for r in risks if r.is_elevated)  # rated band: residual where controls apply
+        inherent_elevated = sum(1 for r in risks if r.inherent_elevated)
         owners_set  = {r.owner for r in risks if r.owner}
         created_in_period = sum(
             1 for r in risks
@@ -80,6 +81,7 @@ class ReportFacts:
         self.counts = {
             "active":            n,
             "elevated":          elevated,
+            "inherent_elevated": inherent_elevated,
             "owners":            len(owners_set),
             "by_level":          by_level,
             "by_category":       by_category,
@@ -314,6 +316,7 @@ class ReportFacts:
             "counts": {
                 "active":            self.counts["active"],
                 "elevated":          self.counts["elevated"],
+                "inherent_elevated": self.counts["inherent_elevated"],
                 "owners":            self.counts["owners"],
                 "created_in_period": self.counts["created_in_period"],
             },

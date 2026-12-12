@@ -8,6 +8,8 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-12: Dashboard High Risks KPI and monthly snapshots count elevated risks on the same rated band as reports (user's choice); snapshots_monthly.high_risk_basis (migration 085) stops deltas comparing counts made on different rules.
+- 2026-12-12: Report Builder rates a risk on its residual band when controls are applied (control effectiveness above 0), else on its inherent band, through one function, risk_status.rated_band (partner feedback).
 - 2026-12-08: The bell dropdown is titled "Notifications" (was "Owner answers"), user's choice.
 - 2026-12-08: "Owner Follow-up" reads "Follow-up" everywhere it shows, the Settings tab included (user's choice, replaces the 2026-12-02 choice to keep the tab name). Route and code names unchanged.
 - 2026-12-08: Every email is built on services/email_layout.py. Workspace emails lead with the workspace logo (first letter when none) and name, SmartRisk only in the footer; password, trial, receipt and internal emails stay SmartRisk-branded (user's choice). The report email follows the workspace rule, replacing the 2026-11-21 note that it stays SmartRisk-branded.
@@ -2446,3 +2448,19 @@ Why: No new public write path to secure; the reviewer sees the new submission in
 Raised by: Designs 17 and 18 show sample figures (health 59, posture, bullets).
 Chosen: The report email shows executive-dashboard KPIs when present, else only the block figures present, posture cells only when present, and bullets from AI, the dashboard or derived. The brief tiles come from the payload. Links use FRONTEND_URL; the brief button had a fixed `app.smartrisksheets.com`.
 Why: An email must never show a number the workspace does not have.
+
+---
+
+## Session 38: December 12, 2026: Report Builder Residual Rating
+
+**Decision: Reports rate controlled risks on their residual band (December 12, 2026)**
+Raised by: Partner (WhatsApp). The report summary said "7 risks are rated High or Critical" while those 7 had controls applied and residuals of 3 to 6, within or near appetite.
+Options: Keep the inherent band on reports; switch to the residual band for every risk; residual band only where controls are applied, inherent otherwise.
+Chosen: `risk_status.rated_band`: control effectiveness above 0 and a residual on file gives the residual's band on the workspace matrix; otherwise the stored inherent band. The report loader applies it once, so every block, the PDF, the PPTX and the AI facts follow. The inherent band stays on each report row for context.
+Why: A risk with working controls is not a priority on its before-controls score. Without a control rating, residual equals inherent, so the fallback changes nothing for unrated risks and keeps the stored band exactly.
+
+**Decision: Dashboard and snapshots use the same rating (December 12, 2026)**
+Raised by: Claude while building the report fix. Stored monthly snapshots counted elevated risks on the inherent band, so the report's High Risks arrow would show a false drop.
+Options: Switch snapshots and the dashboard KPI to the rated band; keep them inherent and hide the report arrow.
+Chosen: The user chose to switch. `snapshot.count_rated_elevated` feeds the dashboard KPI and new snapshots. Migration 085 adds `snapshots_monthly.high_risk_basis` ('inherent' on old rows, 'rated' on new), and deltas compare only rows on the same rule.
+Why: One rating everywhere, so the report and the dashboard never disagree on how many risks are high. Old snapshots cannot be recounted, so they are marked rather than compared.

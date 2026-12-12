@@ -16,8 +16,28 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 37, December 8, 2026: partner email redesign (all 18 emails on one layout, workspace logo in the header), EXT reference for public form submissions (migration 084) and the workspace logo on the owner reply and PIN pages, pushed to staging. Previous: Session 36, December 2, 2026: partner feedback polish (Follow-ups rename, review window, AI currency, AI analysis on reopen) and the email escaping fix on staging. Previous: Session 35, December 1, 2026: owner response loop batches 1 to 5 (migrations 078 to 083). Sessions 34 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 084 in Supabase staging, then send real test emails from staging (invite, password reset, public form submit and return, owner follow-up) and check them in Gmail and Outlook against /mnt/project-files/emails/redesign-built/. Then check the logo on the owner reply page and the Workspace PIN page. Earlier: the Session 36 checks (Follow-ups label, review window, ₦ in a new incident AI analysis) and the Session 35 owner loop test script.
+**Status:** Session 38, December 12, 2026: Report Builder rates controlled risks on their residual band (partner feedback), dashboard High Risks KPI and monthly snapshots use the same rule (migration 085), pushed to staging. Previous: Session 37, December 8, 2026: partner email redesign, EXT reference (migration 084), workspace logo on owner reply and PIN pages. Previous: Session 36, December 2, 2026: partner feedback polish and the email escaping fix. Sessions 35 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 084 and 085 in Supabase staging, open Report Builder on staging and check the summary's High or Critical count against the register's Residual column, then send real test emails from staging (invite, password reset, public form submit and return, owner follow-up) and check them in Gmail and Outlook against /mnt/project-files/emails/redesign-built/. Then check the logo on the owner reply page and the Workspace PIN page. Earlier: the Session 36 checks (Follow-ups label, review window, ₦ in a new incident AI analysis) and the Session 35 owner loop test script.
+
+---
+
+### Session 38: December 12, 2026, Report Builder Uses the Residual Rating for Controlled Risks
+
+Built on staging 07df63c from partner feedback (WhatsApp): the report summary said "7 risks are rated High or Critical" while those risks had controls and residuals of 3 to 6. Pushed to staging at the user's request. Migration 085.
+
+**Completed:**
+- `services/risk_status.py`: `has_controls_applied`, `rated_band` and `is_rated_elevated`. Control effectiveness above 0 with a residual on file: the residual's band on the workspace matrix. Otherwise the stored inherent band.
+- `services/report.py`: `_fetch_risks` takes the matrix config and sets each report row's `level`, `level_index`, `is_elevated` from `rated_band`; `inherent_level`, `inherent_level_index`, `inherent_elevated` keep the original. Every block, the PDF and the PPTX follow (summary sentence, KPIs, distribution, top risks, decisions needed, ownership, findings, recommendations). Top risks uses `band_count` (was 5 bands when no matrix was set).
+- `services/report_facts.py` and `services/ai_report.py`: AI facts add `inherent_elevated` (sent as `elevated_before_controls`); a new guard says levels and the elevated count are residual-rated where controls apply.
+- Dashboard and snapshots (user's choice on a decision card): `services/snapshot.count_rated_elevated` is the one elevated count for `dashboard._get_kpis` and `compute_live_kpis`. Migration 085 (`085_snapshot_high_risk_basis.sql` and `_down.sql`) adds `snapshots_monthly.high_risk_basis` ('inherent' on old rows, 'rated' on new). The dashboard delta and the report High Risks arrow compare only rows counted on the same rule.
+- `docs/SMARTRISK_V2_CHECKS.md`: check B17 and a lessons-learned row.
+- Tests: `tests/test_report_rated_band.py` (10). Full suite 413 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; ruff clean. Patch and notes: /mnt/project-files/fixes/report-residual-rating.patch and .md.
+
+**Incomplete:**
+- Run SQL 085 in Supabase (staging, then prod before merge) before the backend deploys. SQL 084 is still outstanding from Session 37.
+- AI narrative with a real Anthropic key not tested in the sandbox: regenerate "Write AI text" on staging and read it.
+- The High Risks arrow on the dashboard and report stays blank until two snapshots counted on the rated band exist (from the next monthly snapshot onward).
+- Register page, Home and the brief still use the stored inherent `is_elevated` flag; not in scope of this fix.
 
 ---
 
@@ -62,66 +82,6 @@ Built on staging a424212 from the partner's WhatsApp feedback. Pushed to staging
 
 ---
 
-### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 5 (Owner Emails, Triggers, Responses, Reminders, Bounces)
-
-Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.
-
-**Completed:**
-
-**1. Owner emails (migration 078)**
-- `lookups.risk_owner_emails` JSONB {owner name: email}, backfilled from each owner's latest valid risk email; emails already set are kept on rerun.
-- `services/lookup.py`: emails validated (email-validator, no DNS), trimmed and lowercased; blank drops an email; unknown owners rejected; emails of removed owners drop off. `resolve_owner_email` and `owner_email_for` are the one place an owner's email is decided (record email first, then the list).
-- Settings, Risk Configuration: Owner Emails card under Dept/Risk Owner.
-- Tests: `tests/test_owner_emails.py` (7).
-
-**2. Triggers, owner email, send queue, Settings switches (migration 079)**
-- `owner_requests` and `owner_loop_settings` tables (RLS on). `services/owner_loop.py`: 6 triggers (risk escalated or over appetite, action due, incident assigned, high severity, resolution overdue, closure incomplete off by default), de-duplication by event key, 7-day cool-down, self, unreachable, no owner and ended-plan rules.
-- Hooks in `services/risk.py` (create, update; bulk import skipped) and `services/incident.py` (create, update, so promotion from the external link is covered).
-- Jobs: `job_owner_loop_scan` (06:30 UTC daily), `job_owner_loop_send` (every 2 minutes). Email `send_owner_request_email` in `services/email.py`.
-- `GET/PATCH /api/v1/owner-loop/settings`; Settings tab Owner Follow-up.
-- Tests: `tests/test_owner_loop_triggers.py` (17). Stray `owner-loop-batch1-owner-emails.patch` removed from the repo root.
-- The Respond link goes to `/respond/<token>`, built in batch 3.
-
-**3. Owner response page and risk team review (migration 080)**
-- `owner_requests` gains answer, responder name and email, review status, reviewer, review time and note; `incidents.owner_target_date`.
-- Public `GET/POST /api/v1/respond/{token}` (`routes/owner_respond.py`, `services/owner_respond.py`): one-time link, 410 when invalid, used or expired; honeypot; field validation (dates from the workspace's today up to 3 years, http/https links only, money with 2 decimals). Risk answers: accept the action, propose another, already done, not mine. Incident answers: acknowledge, update progress, resolved, not mine.
-- Risk team: `GET /api/v1/owner-loop/responses`, `POST .../{id}/approve` and `.../reject`; page Owner Follow-up (`/owner-follow-up`, sidebar) for users with manage_risks or manage_incidents.
-- Owner changes close the previous owner's queued email and open link; a new owner of a still-escalated risk is asked once.
-- Batch 2 fixes: the send job re-checks the owner before sending, and counts a crashed send so one bad row cannot block the queue.
-- Error log redacts link tokens in paths (`/respond/`, `/submissions/form/`). Incident panel shows the owner's target date.
-- New `docs/SMARTRISK_V2_CHECKS.md`: build, test, browser and security checks (security section adapted from cloudflare/security-audit-skill), plus a lessons-learned log.
-- Tests: `tests/test_owner_respond.py` (32); full suite 336 passed.
-
-**4. Reminders, daily summary, Awaiting owner, Home count (migration 081)**
-- `owner_requests.urgent` (High and Critical incidents) and `prev_token_hash` (the first link stays valid after a reminder). Existing high severity requests backfilled as urgent.
-- `services/working_days.py`: Monday to Friday on the workspace's dates, no holidays yet.
-- Urgent requests still go within 2 minutes. Everything else, and reminders, goes in one summary email per owner at 8 AM workspace time on working days (`job_owner_loop_summary`, hourly, `run_daily_summary`, `send_owner_summary_email`).
-- No answer after 3 working days (1 for urgent): one reminder with a fresh link. No answer after the same again: status awaiting, no more emails.
-- `GET /api/v1/owner-loop/awaiting`, `POST /api/v1/owner-loop/requests/{id}/close` (note required); Owner Follow-up gains the Awaiting owner tab (`?tab=awaiting`). Home shows a line with the count for users who can manage risks or incidents.
-- Dark-mode title colour fixed on Submissions Inbox, Submission Links and Recycle Bin.
-- Tests: `tests/test_owner_loop_reminders.py` (18); one batch 2 job test now expects the summary path; full suite 354 passed.
-
-**5. Bounces, plan-ended pause, edge cases (migration 082)**
-- `owner_requests.email_id` (Resend's id for the email that carried it) and new table `owner_email_bounces` (per workspace, RLS on, API roles revoked).
-- Public `POST /api/v1/webhooks/resend` (`routes/webhooks.py`, `services/resend_webhook.py`): Svix signature checked by hand on the raw body (no new package), 5-minute timestamp window, refuses everything while `RESEND_WEBHOOK_SECRET` is blank. Permanent bounces, complaints and suppressed addresses move that address's open and queued requests to Awaiting owner ("Owner has no working email") and block the address. Temporary bounces and other emails are ignored. Idempotent.
-- A blocked address is used again only when it is entered again for an owner on the owner list (`lookup.patch_lookups`).
-- Plan ended: open links show "This workspace is not active at the moment" and reminders and moves to awaiting stop; both pick up after renewal. Queued requests are still closed as blocked_plan.
-- Reminders re-read the owner's current email from the owner list (or go to the risk team if it is gone or blocked).
-- Email senders now return Resend's id instead of True or False. The Awaiting owner tab text mentions bounced emails (`OwnerFollowUp.tsx`).
-- Removed `owner-loop-batch4-reminders.patch` from the repo root.
-- Tests: `tests/test_owner_loop_bounces.py` (10); full suite 364 passed.
-- Batch 5b (follow-up patch): a new high severity incident sends one email (high severity, not also assigned), and an owner's answer closes their other live requests for the same record (`close_answered_siblings`); those links show "already used". 2 more tests, full suite 366 passed.
-- Batch 5c (follow-up patch): Taxonomy save errors are visible from anywhere: owner emails are checked before saving, the bad field is marked, scrolled to and focused, the error shows in the "unsaved changes" banner and as a toast (`LookupEditor.tsx`, `UnsavedBanner.tsx`, `index.css`).
-- Batch 6 (migration 083): owner answer bell in the top bar (new answers since the user last opened it, newest 20, opens the answer on Owner Follow-up), a count of answers waiting for review on Owner Follow-up in the sidebar, and a Home line. `GET /api/v1/owner-loop/bell`, `POST /api/v1/owner-loop/bell/seen` (`services/owner_respond.bell_feed`, `mark_bell_seen`); Home `owner_awaiting.review_risks` and `review_incidents`. Owner Follow-up opens an answer from `?open=<id>`. Tests: `tests/test_owner_loop_bell.py` (7); full suite 373 passed.
-- Batch 6b (follow-up patch): risk and incident side panels show owner answers waiting for review (`owner_respond.pending_answers`, `owner_answers` on both context responses, `components/ownerLoop/PendingOwnerAnswers.tsx`); the review window picks the owner's suggested owner in advance when it is on the owner list (`OwnerResponseItem.suggested_owner`).
-- Batch 6c (follow-up patch): an Awaiting owner item with no working email takes the owner's email in its window (`POST /api/v1/owner-loop/requests/{id}/owner-email`, manage_settings plus the record type's permission, `owner_respond.set_owner_email`). The email goes on the owner list, its bounce is cleared, and that owner's unreachable items are queued again (urgent within minutes, the rest at 8 AM). Tests: `tests/test_owner_loop_email_fix.py` (6).
-- Batch 6d (follow-up patch): the top bar sits above sticky table headers (z-index 30, was 5), so the bell list and the user menu no longer open under a table header (`index.css`).
-
-**Batches left:** none. Next: the click-by-click test script.
-
-**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql`, `080_owner_responses.sql`, `081_owner_reminders.sql` and `082_owner_bounces.sql` and `083_owner_answer_bell.sql` in Supabase (staging, then production after main deploys). In Resend, add a webhook to `<API URL>/api/v1/webhooks/resend` (events: email.bounced, email.complained, email.suppressed) and put its signing secret in `RESEND_WEBHOOK_SECRET` on Render (staging, then production).
-
----
 
 ## KNOWN ISSUES AND PENDING DECISIONS
 

@@ -30,9 +30,11 @@ from app.models.risk_history import RiskHistory
 from app.models.appetite_threshold import AppetiteThreshold
 from app.models.matrix_config import MatrixConfig
 from app.models.tenant import Tenant
+from app.services.snapshot import RATED_BASIS
 from app.services.risk_status import (
     ce_avg_pct, appetite_status, threshold_for, high_control_text,
     band_labels, elevated_phrase, residual_max, round_avg_residual,
+    rated_band, band_count, is_elevated_index,
 )
 from typing import Any
 
@@ -130,6 +132,8 @@ def _days_since(d: date | datetime | None) -> int:
 @dataclass
 class RiskRow:
     # ── Core fields ───────────────────────────────────────────────────────────
+    # level, level_index and is_elevated hold the reported rating from
+    # risk_status.rated_band: residual band when controls are applied, else inherent.
     id:               str
     category:         str
     desc:             str
@@ -165,6 +169,10 @@ class RiskRow:
     mitigation_status:        str = "Open"
     threshold:                float | None = None  # appetite threshold for this risk's category
     has_evidence_doc:         bool = False         # evidence document on file (migration 066)
+    # ── Inherent band as stored on the risk, before controls ─────────────────
+    inherent_level:           str = ""
+    inherent_level_index:     int = 1
+    inherent_elevated:        bool = False
 
 
 @dataclass
@@ -201,7 +209,10 @@ class ReportContext:
 
 # ── DB data fetch ──────────────────────────────────────────────────────────────
 
-async def _fetch_risks(db: AsyncSession, tenant_id: UUID) -> list[RiskRow]:
+async def _fetch_risks(
+    db: AsyncSession, tenant_id: UUID, mc: MatrixConfig | None,
+) -> list[RiskRow]:
+    _bands = band_count(mc)
     _thresh_result = await db.execute(
         select(AppetiteThreshold).where(AppetiteThreshold.tenant_id == tenant_id)
     )
@@ -219,19 +230,29 @@ async def _fetch_risks(db: AsyncSession, tenant_id: UUID) -> list[RiskRow]:
         _category = _normalize_category(str(r.category or "") or None)
         _residual  = _to_float(r.residual)  # type: ignore[arg-type]
         _threshold = threshold_for(str(r.category) if r.category is not None else None, _thresholds)
+        _ce        = int(r.control_effectiveness) if r.control_effectiveness is not None else None  # type: ignore[arg-type]
+        _inh_ix    = int(r.level_index or 1)  # type: ignore[arg-type]
+        _inh_lv    = str(r.level or "")
+        _rated_ix, _rated_lv = rated_band(
+            level_index=_inh_ix,
+            level=_inh_lv,
+            residual=float(r.residual) if r.residual is not None else None,  # type: ignore[arg-type]
+            control_effectiveness=_ce,
+            cfg=mc,
+        )
         rows.append(RiskRow(
             id=str(r.id or ""),
             category=_category,
             desc=str(r.description or "")[:200],
             owner=str(r.owner or ""),
-            level=str(r.level or ""),
-            level_index=int(r.level_index or 1),                          # type: ignore[arg-type]
-            is_elevated=bool(r.is_elevated or False),
+            level=_rated_lv,
+            level_index=_rated_ix,
+            is_elevated=is_elevated_index(_rated_ix, _bands),
             treatment=str(r.treatment or ""),
             residual=_residual,
             movement=str(r.movement or "Stable"),
             score_delta=_to_float(r.score_delta),                         # type: ignore[arg-type]
-            control_effectiveness=(int(r.control_effectiveness) if r.control_effectiveness is not None else None),  # type: ignore[arg-type]      # type: ignore[arg-type]
+            control_effectiveness=_ce,
             logged_at=_parse_date(r.logged_at),                           # type: ignore[arg-type]
             last_reviewed_at=_parse_date(r.last_reviewed_at),             # type: ignore[arg-type]
             # scoring inputs
@@ -256,6 +277,9 @@ async def _fetch_risks(db: AsyncSession, tenant_id: UUID) -> list[RiskRow]:
             mitigation_status=str(r.mitigation_status or "Open"),
             threshold=_threshold,
             has_evidence_doc=r.evidence_path is not None,
+            inherent_level=_inh_lv,
+            inherent_level_index=_inh_ix,
+            inherent_elevated=bool(r.is_elevated or False),
         ))
     return rows
 
@@ -315,14 +339,14 @@ async def build_context(
     date_from: date | None,
     date_to: date,
 ) -> ReportContext:
-    all_risks     = await _fetch_risks(db, tenant_id)
-    all_incidents = await _fetch_incidents(db, tenant_id)
-    snapshots     = await _fetch_snapshots(db, tenant_id)
-
     _mc_row = await db.execute(
         select(MatrixConfig).where(MatrixConfig.tenant_id == tenant_id)
     )
     matrix_config = _mc_row.scalars().first()
+
+    all_risks     = await _fetch_risks(db, tenant_id, matrix_config)
+    all_incidents = await _fetch_incidents(db, tenant_id)
+    snapshots     = await _fetch_snapshots(db, tenant_id)
 
     _tenant = await db.get(Tenant, tenant_id)
     _modules: list[str] = list(_tenant.modules or []) if _tenant else ["risk", "incident"]
@@ -779,8 +803,7 @@ def compute_incident_trend(ctx: ReportContext) -> dict:
 
 
 def compute_top_risks(ctx: ReportContext) -> dict:
-    mc   = ctx.matrix_config
-    bc   = int(mc.band_count) if mc else 5  # type: ignore[arg-type]
+    bc   = band_count(ctx.matrix_config)  # 4 without config, same default as band_for_score
     # 3-band: show top 1 band only. 4 or 5-band: show top 2 bands.
     top_n     = 1 if bc <= 3 else 2
     threshold = bc - top_n + 1          # 5-band->4, 4-band->3, 3-band->3
@@ -1313,8 +1336,11 @@ def compute_executive_dashboard(ctx: ReportContext) -> dict:
         prev_snap    = ctx.snapshots[-2]
         prev_avg_res  = _to_float(prev_snap.avg_residual)  # type: ignore[arg-type]
         prev_exposure = min(100, round((prev_avg_res / _residual_max(ctx.matrix_config)) * 100))
+        # Compare only against a snapshot counted on the rated band (migration 085).
+        # Older rows counted on the inherent band and would show a false drop.
         _hrc          = prev_snap.high_risk_count
-        prev_high     = int(_hrc) if _hrc is not None else None  # type: ignore[arg-type]
+        if str(prev_snap.high_risk_basis or "") == RATED_BASIS and _hrc is not None:
+            prev_high = int(_hrc)  # type: ignore[arg-type]
         has_snapshot  = True
 
     dir_score: str | None = None

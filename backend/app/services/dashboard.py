@@ -55,7 +55,7 @@ from app.schemas.dashboard import (
     RecommendedAction,
     UnifiedBriefResponse,
 )
-from app.services.snapshot import get_snapshot_delta
+from app.services.snapshot import count_rated_elevated, get_snapshot_delta
 from app.services.incident import get_stats as incident_get_stats
 from app.services.incident_severity import (
     _OPEN_STATUSES as OPEN_STATUSES,
@@ -213,9 +213,6 @@ async def _get_kpis(db: AsyncSession, tenant_id: UUID) -> KPISummary:
     risk_row = (await db.execute(
         select(
             func.count(Risk.id).label("total"),
-            func.sum(
-                case((Risk.is_elevated, 1), else_=0)  # type: ignore[arg-type]
-            ).label("high"),
             func.avg(Risk.residual).label("avg_residual"),
             func.avg(
                 case(
@@ -293,7 +290,7 @@ async def _get_kpis(db: AsyncSession, tenant_id: UUID) -> KPISummary:
     ce_scale = (await get_matrix_config(db, tenant_id)).ce_scale
     return KPISummary(
         total_risks=int(risk_row.total or 0),
-        high_risks=int(risk_row.high or 0),
+        high_risks=await count_rated_elevated(db, tenant_id),
         open_incidents=int(open_inc or 0),
         risk_severity_avg=round_avg_residual(float(risk_row.avg_residual or 0)),
         control_effectiveness_avg=round(ce_avg_pct(

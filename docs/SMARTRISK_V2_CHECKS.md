@@ -45,6 +45,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | B14 | New Settings tab, page route or "?" explainer gets a `help_registry` entry (`test_help_coverage` fails otherwise). |
 | B15 | JSONB key order is not stable (Postgres sorts keys by length). Order output by a known list, never by the stored dict. |
 | B16 | A later step of a request (a reminder, a retry) re-reads what may have changed since the first step: the plan, the record, its owner and the owner's current email. A paused state never closes a row for good. |
+| B17 | A risk's reported rating (band, elevated count, High or Critical wording) comes from `risk_status.rated_band`: residual band when controls are applied, stored inherent band otherwise. Never read `Risk.level` or `Risk.is_elevated` directly on a report surface. |
 
 ## C. Migrations
 
@@ -179,3 +180,4 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-02 | S5, S7 | Public form and submission link emails put the submitter's name, description and staff notes into HTML unescaped (found while listing every email). Escaped, tests in `test_email_escape.py`. |
 | 2026-12-08 | G7 | The brief button linked to a fixed `app.smartrisksheets.com`, not the configured app address (found while rebuilding the emails). Links now use `app_url()`. |
 | 2026-12-08 | S5 | Report KPI colours came from the request body into a style attribute (found in the redesign review). Now passed through `safe_colour()`. |
+| 2026-12-12 | B5, B17 | Report Builder called controlled risks High or Critical from their inherent band, so the summary said 7 high risks whose residuals were 3 to 6 (partner report). Reports now rate through `rated_band`. Top risks also assumed 5 bands when no matrix was set; now uses `band_count`. Dashboard KPI and snapshots count with `snapshot.count_rated_elevated` (migration 085). |

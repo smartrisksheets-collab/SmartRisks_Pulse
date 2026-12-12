@@ -20,7 +20,7 @@ from app.models.risk import Risk
 from app.models.incident import Incident
 from app.schemas.dashboard import SnapshotDelta
 from app.services.matrix_config import _get_or_create as _get_matrix
-from app.services.risk_status import band_for_score, ce_fraction, ce_avg_pct
+from app.services.risk_status import band_for_score, ce_fraction, ce_avg_pct, is_rated_elevated
 from decimal import Decimal
 import logging
 
@@ -30,6 +30,32 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Live aggregate computation (shared by dashboard and snapshot writer)
 # ---------------------------------------------------------------------------
+
+RATED_BASIS = "rated"  # snapshots_monthly.high_risk_basis for counts made with rated_band (migration 085)
+
+
+async def count_rated_elevated(db: AsyncSession, tenant_id: UUID) -> int:
+    """Active risks elevated on the rated band (residual where controls apply, else inherent).
+
+    The one elevated count for dashboard KPIs and monthly snapshots, matching the Report Builder.
+    """
+    cfg = await _get_matrix(db, tenant_id)
+    rows = (await db.execute(
+        select(Risk.level_index, Risk.level, Risk.residual, Risk.control_effectiveness).where(
+            Risk.tenant_id == tenant_id,
+            Risk.deleted_at.is_(None),
+        )
+    )).all()
+    return sum(
+        1 for r in rows
+        if is_rated_elevated(
+            level_index=int(r.level_index) if r.level_index is not None else None,
+            level=str(r.level) if r.level is not None else None,
+            residual=float(r.residual) if r.residual is not None else None,
+            control_effectiveness=int(r.control_effectiveness) if r.control_effectiveness is not None else None,
+            cfg=cfg,
+        )
+    )
 
 async def compute_live_kpis(
     db: AsyncSession,
@@ -46,9 +72,6 @@ async def compute_live_kpis(
     risk_row = (await db.execute(
         select(
             func.count(Risk.id).label("total_risks"),
-            func.sum(
-                case((Risk.is_elevated, 1), else_=0)  # type: ignore[arg-type]
-            ).label("high_risk_count"),
             func.avg(Risk.residual).label("avg_residual"),
             func.avg(
                 case((Risk.control_effectiveness.isnot(None), Risk.control_effectiveness), else_=None)
@@ -100,7 +123,8 @@ async def compute_live_kpis(
         "month_label": month_label,
         "month_date": date(now.year, now.month, 1),
         "total_risks": int(risk_row.total_risks or 0),
-        "high_risk_count": int(risk_row.high_risk_count or 0),
+        "high_risk_count": await count_rated_elevated(db, tenant_id),
+        "high_risk_basis": RATED_BASIS,
         "avg_residual": round(float(risk_row.avg_residual or 0), 1),
         "control_effectiveness": float(risk_row.avg_ctrl_eff or 0),
         "control_strength_pct": round(ce_avg_pct(
@@ -179,6 +203,7 @@ async def write_monthly_snapshot(
         month_date=target_month,
         avg_residual=kpis["avg_residual"],
         high_risk_count=kpis["high_risk_count"],
+        high_risk_basis=kpis["high_risk_basis"],
         total_risks=kpis["total_risks"],
         control_effectiveness=kpis["control_effectiveness"],
         control_strength_pct=kpis["control_strength_pct"],
@@ -244,7 +269,12 @@ def _build_delta_obj(
         has_data=True,
         period_label=f"vs {prev_label}",
         avg_residual=avg_res_delta,
-        high_risk_count=_pct_delta(_get(curr, "high_risk_count"), _get(prev, "high_risk_count")),
+        # Only compare counts made on the same rule; older rows counted on the inherent band.
+        high_risk_count=(
+            _pct_delta(_get(curr, "high_risk_count"), _get(prev, "high_risk_count"))
+            if _get(curr, "high_risk_basis") == RATED_BASIS and _get(prev, "high_risk_basis") == RATED_BASIS
+            else None
+        ),
         total_risks=_pct_delta(_get(curr, "total_risks"), _get(prev, "total_risks")),
         control_eff=_pct_delta(_ctrl_pct(curr), _ctrl_pct(prev)),
         open_incidents=_pct_delta(_get(curr, "open_incidents"), _get(prev, "open_incidents")),
