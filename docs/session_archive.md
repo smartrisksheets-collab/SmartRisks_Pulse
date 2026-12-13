@@ -4,6 +4,24 @@ Older session summaries moved out of `SMARTRISK_V2_BUILD.md`, which keeps only t
 
 ---
 
+### Session 36: December 2, 2026, Partner Feedback Polish (Follow-ups, Review Window, AI Currency, AI Analysis on Reopen)
+
+Built on staging a424212 from the partner's WhatsApp feedback. Pushed to staging at the user's request. No migration.
+
+**Completed:**
+- Sidebar, page title and help entry: "Owner Follow-up" renamed "Follow-ups" (route `/owner-follow-up` unchanged so emailed and bookmarked links keep working). The Settings tab keeps its name.
+- Follow-ups review window: full modal width (920px) and at most 640px tall; details on the left, the review form on the right from 760px wide, one column on phones. New classes `.modal-review`, `.modal-review-grid` in `index.css`.
+- AI currency: `services/settings.get_ai_config` now returns the workspace `currency` (`tenants.currency_symbol`, default ₦), and `services/settings.ai_system()` builds every AI system prompt (base rules, then the currency rule, then the workspace policy). Used by `ai_incident`, `ai_incident_page`, `ai_unified`, `ai_risk`, `ai_report` and `ai_executive` (which now also gets the workspace policy).
+- Incident AI analysis on reopen: the analysis was already saved on the incident (`ai_impact`, `ai_actions`), but the panel kept a cached copy without it. `IncidentPanel.tsx` now refreshes the incident queries after generating.
+- Tests: `tests/test_ai_currency.py` (5); full suite 385 passed before the new file.
+- Security (found while listing emails): names, descriptions and notes typed by public submitters, submission link users and staff were put into email HTML unescaped, so a public submitter could send live links or markup from the workspace's sender to any address. Escaped in `services/email.py` (public form confirmation, approved, returned, invite, payment receipt, header and footer), `services/submission.py` (received, outcome) and `services/feedback.py`. Tests: `tests/test_email_escape.py` (6, all fail without the fix); full suite 391 passed.
+- Email catalogue for the partner's redesign: /mnt/project-files/emails/SmartRisk-Email-Catalogue.pdf (18 emails, trigger, recipient, subject, template, preview) with each preview's HTML in previews/.
+
+**Incomplete:**
+- Partner's email redesign: waiting for the designs back.
+
+---
+
 ### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 5 (Owner Emails, Triggers, Responses, Reminders, Bounces)
 
 Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.

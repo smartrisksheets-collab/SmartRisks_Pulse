@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiDelete, apiGet, apiPatch } from './api';
+import { apiDelete, apiGet, apiPatch, apiPost } from './api';
 import { useAuthStore } from '../store/authStore';
 import type { Profile } from '../types/profile';
 
@@ -9,6 +9,8 @@ export const getProfile = () => apiGet<Profile>('/api/v1/me');
 export const updateProfile = (first_name: string, last_name: string) =>
   apiPatch<Profile>('/api/v1/me', { first_name, last_name });
 export const removePhoto = () => apiDelete<Profile>('/api/v1/me/photo');
+// 409 when the notice changed since the page opened.
+export const acceptNotice = (version: string) => apiPost<Profile>('/api/v1/me/notice', { version });
 
 // Multipart, so it goes through fetch like the logo upload.
 export async function uploadPhoto(file: File): Promise<Profile> {

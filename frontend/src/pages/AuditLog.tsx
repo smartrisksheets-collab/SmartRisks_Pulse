@@ -23,8 +23,8 @@ const PERIOD_OPTIONS: { label: string; value: string }[] = [
   { label: "Last 30 Days", value: "month" },
 ];
 
-const MODULE_OPTIONS = ["", "Risk", "Incident", "Settings"];
-const ACTION_OPTIONS = ["", "CREATE", "UPDATE", "DELETE", "IMPORT", "RESTORE"];
+const MODULE_OPTIONS = ["", "Risk", "Incident", "Settings", "Account"];
+const ACTION_OPTIONS = ["", "CREATE", "UPDATE", "DELETE", "IMPORT", "RESTORE", "NOTICE_ACCEPTED"];
 const PAGE_SIZE = TABLE_PAGE_SIZE;
 
 // ── action badge helper ──────────────────────────────────────────────────

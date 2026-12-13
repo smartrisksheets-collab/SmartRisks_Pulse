@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GoogleOAuthProvider } from '@react-oauth/google';
@@ -7,6 +7,9 @@ import type { Permissions } from './types/auth';
 import type { ModuleKey } from './types/api';
 import { ToastProvider } from './components/layout/Toast';
 import { applyCachedBrandColors } from './utils/brand';
+import { hideSplash } from './utils/splash';
+import { useProfile } from './services/profile';
+import RequireNotice from './components/layout/RequireNotice';
 
 // ── Eager: shell, auth flow, and the two most-visited app pages ──────────
 import NotFound       from './pages/NotFound';
@@ -21,6 +24,7 @@ import CreateWorkspace from './pages/CreateWorkspace';
 import SetupReady     from './pages/SetupReady';
 import AcceptInvite   from './pages/AcceptInvite';
 import PlanExpired    from './pages/PlanExpired';
+import PulseNotice    from './pages/PulseNotice';
 import Home           from './pages/Home';
 import RiskRegister   from './pages/RiskRegister';
 import RiskFormPage   from './pages/RiskFormPage';
@@ -65,7 +69,25 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!token) return <Navigate to="/login" state={{ from: location }} replace />;
   if (claims?.pending_tenant_id && !claims?.active_tenant_id) return <Navigate to="/verify-pin" replace />;
   if (!claims?.active_tenant_id) return <Navigate to="/workspaces" replace />;
-  return <>{children}</>;
+  return <RequireNotice>{children}</RequireNotice>;
+}
+
+// Workspace setup: an account with no workspace yet accepts the notice first.
+// An account that already has workspaces is asked once it enters one.
+function RequireNoticeBeforeSetup({ children }: { children: React.ReactNode }) {
+  const claims = useAuthStore(s => s.claims);
+  if ((claims?.workspaces ?? []).length > 0) return <>{children}</>;
+  return <RequireNotice>{children}</RequireNotice>;
+}
+
+// Hides the index.html loading screen once the session check is done: at once
+// when signed out, after GET /me when signed in (it decides the notice).
+function SplashHider() {
+  const token = useAuthStore(s => s.token);
+  const { data, isError } = useProfile();
+  const ready = !token || !!data || isError;
+  useEffect(() => { if (ready) hideSplash(); }, [ready]);
+  return null;
 }
 
 // One permission, or a list where any one is enough.
@@ -105,6 +127,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
       <BrowserRouter>
+        <SplashHider />
         <Routes>
           <Route path="/login"           element={<Login />} />
           <Route path="/register"        element={<Register />} />
@@ -117,13 +140,14 @@ export default function App() {
           <Route path="/accept-invite"        element={<AcceptInvite />} />
 
           <Route path="/expired"    element={<PlanExpired />} />
+          <Route path="/notice"     element={<PulseNotice />} />
           <Route path="/verify-pin" element={<VerifyPin />} />
           <Route path="/workspaces" element={
             <RequireToken><WorkspacePicker /></RequireToken>
           } />
 
           <Route path="/workspaces/create" element={
-            <RequireToken><CreateWorkspace /></RequireToken>
+            <RequireToken><RequireNoticeBeforeSetup><CreateWorkspace /></RequireNoticeBeforeSetup></RequireToken>
           } />
 
           <Route path="/workspaces/ready" element={

@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     HELP_REPORT_EMAIL: str = "info@smartrisksheets.com"
     HELP_REPORT_DAYS: int = 7
 
+    # Pulse use notice. Bump only when the notice text really changes: every account
+    # must accept again. The frontend reads it from GET /me, and keeps the text per
+    # version in src/utils/noticeText.ts.
+    CURRENT_NOTICE_VERSION: str = "1.0"
+
     # Heartbeat
     PRESENCE_WINDOW_SECONDS: int = 110
 

@@ -1,5 +1,5 @@
 # app/api/v1/routes/profile.py
-"""My profile: GET and PATCH /me, POST and DELETE /me/photo.
+"""My profile: GET and PATCH /me, POST and DELETE /me/photo, POST /me/notice.
 
 Account level, so a signed-in account is enough (get_current_account).
 The email is shown read-only and can't be changed here.
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_account, get_db
 from app.core.rate_limit import limiter
-from app.schemas.profile import ProfileUpdate
+from app.schemas.profile import NoticeAccept, ProfileUpdate
 from app.services import profile as profile_svc
 from app.services.settings import LOGO_MAX_BYTES
 
@@ -64,3 +64,23 @@ async def delete_photo(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     return _ok((await profile_svc.remove_photo(db, UUID(claims["sub"]))).model_dump())
+
+
+@router.post("/notice", response_model=dict)
+@limiter.limit("20/minute")
+async def accept_notice(
+    request: Request,
+    payload: NoticeAccept,
+    claims: dict = Depends(get_current_account),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Accept the current Pulse use notice. 409 when the version is not the current one."""
+    tenant = claims.get("active_tenant_id")
+    return _ok((await profile_svc.accept_notice(
+        db,
+        UUID(claims["sub"]),
+        str(claims.get("email", "")),
+        payload.version,
+        request.headers.get("user-agent"),
+        str(tenant) if tenant else None,
+    )).model_dump(mode="json"))

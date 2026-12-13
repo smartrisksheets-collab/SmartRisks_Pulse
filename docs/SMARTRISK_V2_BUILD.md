@@ -3,7 +3,7 @@
 **Product:** SmartRisk Pulse v2
 **Stack:** FastAPI + React + Supabase + Render + Vercel
 **Setup document:** SMARTRISK_V2_SETUP.md
-**Last updated:** November 30, 2026
+**Last updated:** December 13, 2026
  
 ---
  
@@ -16,8 +16,27 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 38, December 12, 2026: Report Builder rates controlled risks on their residual band (partner feedback), dashboard High Risks KPI and monthly snapshots use the same rule (migration 085), pushed to staging. Previous: Session 37, December 8, 2026: partner email redesign, EXT reference (migration 084), workspace logo on owner reply and PIN pages. Previous: Session 36, December 2, 2026: partner feedback polish and the email escaping fix. Sessions 35 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 084 and 085 in Supabase staging, open Report Builder on staging and check the summary's High or Critical count against the register's Residual column, then send real test emails from staging (invite, password reset, public form submit and return, owner follow-up) and check them in Gmail and Outlook against /mnt/project-files/emails/redesign-built/. Then check the logo on the owner reply page and the Workspace PIN page. Earlier: the Session 36 checks (Follow-ups label, review window, ₦ in a new incident AI analysis) and the Session 35 owner loop test script.
+**Status:** Session 39, December 13, 2026: app-start loading screen and one-time Pulse use notice with the My profile record (migration 086), pushed to staging. Previous: Session 38, December 12, 2026: Report Builder rates controlled risks on their residual band (migration 085). Previous: Session 37, December 8, 2026: partner email redesign, EXT reference (migration 084). Sessions 36 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 086 (and 084, 085 if still outstanding) in Supabase staging before the backend deploys, then on staging sign in as an existing user (loading screen, notice, back to the page), register a new account (notice before Step 1, finish setup, check the Audit Log row), accept an invite and sign in with Google (both must see the notice), and check My profile, Notices you've accepted. Earlier checks still open: Report Builder High or Critical count against the register's Residual column, real test emails in Gmail and Outlook, logo on the owner reply and PIN pages.
+
+---
+
+### Session 39: December 13, 2026, Loading Screen and Pulse Use Notice
+
+Built on staging c2189b2 from the partner's build notes and mockups (Pulse_splash_01 to 03, index-html-splash-snippet). Pushed to staging at the user's request. Migration 086.
+
+**Completed:**
+- `frontend/index.html`: the partner's loading screen with `window.hideSplash()` (at least 500 ms, safety hide at 10 s, still under reduced motion); favicon is the box logo (`public/favicon.svg`). `App.tsx` `SplashHider` hides it at once when signed out, after GET /me when signed in. Gradients kept (decision 2026-12-13).
+- Migration 086 (`086_account_notice.sql` and `_down.sql`): `accounts.notice_version`, `notice_accepted_at`, `notice_accepted_ua`, all nullable so existing users see the notice once.
+- Backend: `settings.CURRENT_NOTICE_VERSION = "1.0"`; GET /me notice fields (`notice_browser` worked out by `profile.browser_label`); POST /api/v1/me/notice (409 on an old version, idempotent with a row lock, NOTICE_ACCEPTED / Account audit row in the active workspace, 20/minute); `onboarding.create_workspace` writes the row for an account that accepted before its first workspace.
+- Frontend: `/notice` page (`pages/PulseNotice.tsx`, outside the layout, tick box with Space and Enter, error keeps the box ticked, 409 reloads the text, `?view=1` read-only), gate `components/layout/RequireNotice.tsx` on every app page and on `/workspaces/create` for accounts with no workspace, notice text per version in `utils/noticeText.ts`, My profile "Notices you've accepted" (version, accepted time, browser, View notice), Audit Log filters gain Account and NOTICE_ACCEPTED, `pl-notice-*` CSS.
+- `docs/SMARTRISK_V2_CHECKS.md`: check F17 (no raw "Network Error" text) and a lessons row.
+- Tests: `tests/test_notice.py` (16), `tests/test_profile.py` adjusted. Full suite 429 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; ruff clean; lint (1 existing warning in `RecycleBinModal.tsx`) and build passed. Browser check at desktop, iPhone 13 and dark mode, screenshots in /mnt/project-files/fixes/splash-notice-screens/. Patch and notes: /mnt/project-files/patches/pulse-splash-notice.patch and .md.
+
+**Incomplete:**
+- Run SQL 086 in Supabase (staging, then prod before merge) before the backend deploys.
+- Google sign-in and accept-invite not tested in the sandbox (same gate); test on staging.
+- The notice is enforced in the frontend only, as specified; the API does not refuse other calls from an account that has not accepted.
 
 ---
 
@@ -63,25 +82,6 @@ Built on staging 311fef8 from the partner's 18 email designs (/mnt/project-files
 - Send real test emails from staging (invite, password reset, public form submit and return) and check them in Gmail and Outlook.
 
 ---
-
-### Session 36: December 2, 2026, Partner Feedback Polish (Follow-ups, Review Window, AI Currency, AI Analysis on Reopen)
-
-Built on staging a424212 from the partner's WhatsApp feedback. Pushed to staging at the user's request. No migration.
-
-**Completed:**
-- Sidebar, page title and help entry: "Owner Follow-up" renamed "Follow-ups" (route `/owner-follow-up` unchanged so emailed and bookmarked links keep working). The Settings tab keeps its name.
-- Follow-ups review window: full modal width (920px) and at most 640px tall; details on the left, the review form on the right from 760px wide, one column on phones. New classes `.modal-review`, `.modal-review-grid` in `index.css`.
-- AI currency: `services/settings.get_ai_config` now returns the workspace `currency` (`tenants.currency_symbol`, default ₦), and `services/settings.ai_system()` builds every AI system prompt (base rules, then the currency rule, then the workspace policy). Used by `ai_incident`, `ai_incident_page`, `ai_unified`, `ai_risk`, `ai_report` and `ai_executive` (which now also gets the workspace policy).
-- Incident AI analysis on reopen: the analysis was already saved on the incident (`ai_impact`, `ai_actions`), but the panel kept a cached copy without it. `IncidentPanel.tsx` now refreshes the incident queries after generating.
-- Tests: `tests/test_ai_currency.py` (5); full suite 385 passed before the new file.
-- Security (found while listing emails): names, descriptions and notes typed by public submitters, submission link users and staff were put into email HTML unescaped, so a public submitter could send live links or markup from the workspace's sender to any address. Escaped in `services/email.py` (public form confirmation, approved, returned, invite, payment receipt, header and footer), `services/submission.py` (received, outcome) and `services/feedback.py`. Tests: `tests/test_email_escape.py` (6, all fail without the fix); full suite 391 passed.
-- Email catalogue for the partner's redesign: /mnt/project-files/emails/SmartRisk-Email-Catalogue.pdf (18 emails, trigger, recipient, subject, template, preview) with each preview's HTML in previews/.
-
-**Incomplete:**
-- Partner's email redesign: waiting for the designs back.
-
----
-
 
 ## KNOWN ISSUES AND PENDING DECISIONS
 

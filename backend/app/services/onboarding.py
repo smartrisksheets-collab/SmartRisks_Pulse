@@ -37,6 +37,7 @@ from app.services.appetite import upsert_appetite
 from app.services.lookup import _DEFAULTS as LOOKUP_DEFAULTS
 from app.services.lookup import patch_lookups
 from app.services.matrix_config import _DEFAULTS as MATRIX_DEFAULTS
+from app.services.profile import notice_audit
 
 # The one sector list. The wizard and Settings both read it from here.
 SECTORS: list[str] = [
@@ -264,6 +265,12 @@ async def create_workspace(
     db.add(tenant)
     await db.flush()
 
+    # The Pulse notice is accepted before setup when the account has no workspace
+    # yet, so that acceptance is written to the Audit Log of its first workspace.
+    first_workspace = not await db.scalar(
+        select(func.count()).select_from(WorkspaceMember)
+        .where(WorkspaceMember.account_id == account_id, WorkspaceMember.status == "ACTIVE")
+    )
     db.add(WorkspaceMember(
         account_id=account_id,
         tenant_id=tenant.id,
@@ -279,6 +286,8 @@ async def create_workspace(
         record_id=str(tenant.id),
         summary=f"Created workspace: {payload.name}",
     ))
+    if account is not None and first_workspace and account.notice_version is not None:
+        db.add(notice_audit(tenant.id, email, account, before_setup=True))
     await db.flush()
     return tenant
 

@@ -1,12 +1,15 @@
 // src/pages/MyProfile.tsx
 // My profile: your own first and last name and photo. The email is shown
 // read-only. Account level, so every signed-in member can open it.
+// "Notices you've accepted" shows the Pulse use notice record from GET /me.
 
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { PROFILE_KEY, removePhoto, updateProfile, uploadPhoto, useProfile } from '../services/profile';
 import { initialsOf } from '../components/home/links';
 import { validateFirstName, validateLastName } from '../utils/validation';
+import { formatAcceptedAt } from '../utils/noticeText';
 import type { Profile } from '../types/profile';
 
 const errorText = (err: unknown, fallback: string): string =>
@@ -99,7 +102,58 @@ export default function MyProfile() {
         onFailed={text => setMessage({ ok: false, text })}
         onStart={() => setMessage(null)}
       />
+
+      <NoticeRecord profile={profile} />
     </div>
+  );
+}
+
+// The Pulse use notice this account accepted. One record per account, so the
+// table holds one row; earlier versions are in the Audit Log.
+function NoticeRecord({ profile }: { profile: Profile }) {
+  const accepted = profile.notice_version;
+  const when = formatAcceptedAt(profile.notice_accepted_at);
+  const where = profile.notice_browser ?? 'Not recorded';
+  const upToDate = !profile.notice_required;
+  return (
+    <section className="pl-card pl-stack" aria-labelledby="pn-record-title">
+      <div className="pl-notice-rec-head">
+        <div className="pl-stack-xs">
+          <h2 id="pn-record-title" className="pl-section">Notices you've accepted</h2>
+          <p className="pl-body-s pl-profile-help">
+            Saved when you tick the box on the Pulse notice. If we change the notice, you'll be asked again at your next sign-in.
+          </p>
+        </div>
+        <span className={`pl-chip ${upToDate ? 'pl-ok' : 'pl-sev-m'}`}>{upToDate ? '✓ Up to date' : 'New version to accept'}</span>
+      </div>
+
+      {accepted ? (
+        <>
+          <div className="pl-notice-rec-tiles">
+            <div className="pl-stat"><span className="pl-label">Current version</span><span className="pl-notice-rec-val">Pulse notice {accepted}</span></div>
+            <div className="pl-stat"><span className="pl-label">Accepted</span><span className="pl-notice-rec-val">{when}</span></div>
+            <div className="pl-stat"><span className="pl-label">Where</span><span className="pl-notice-rec-val">{where}</span></div>
+          </div>
+          <div className="pl-table-wrap">
+            <table className="pl-table">
+              <thead><tr><th>Notice</th><th>Version</th><th>Accepted on</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+              <tbody>
+                <tr>
+                  <td>Pulse use notice</td>
+                  <td>{accepted}</td>
+                  <td>{when}</td>
+                  <td><span className={`pl-chip ${upToDate ? 'pl-ok' : 'pl-sev-m'}`}>{upToDate ? 'Accepted' : 'Replaced'}</span></td>
+                  <td className="pl-r"><Link className="pl-link-strong" to="/notice?view=1">View notice</Link></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <p className="pl-note">You have not accepted a Pulse notice yet.</p>
+      )}
+      <p className="pl-body-s pl-profile-help">Each acceptance is also written to the Audit Log, so admins can show who accepted which version and when.</p>
+    </section>
   );
 }
 

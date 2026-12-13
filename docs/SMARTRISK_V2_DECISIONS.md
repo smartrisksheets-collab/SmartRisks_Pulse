@@ -8,6 +8,10 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-13: Every signed-in account accepts a one-time Pulse use notice (version in settings.CURRENT_NOTICE_VERSION, text per version in src/utils/noticeText.ts), recorded per account on accounts (migration 086) and in the Audit Log as NOTICE_ACCEPTED / Account.
+- 2026-12-13: New sign-ups accept the notice before setup Step 1; its Audit Log row is written to the first workspace the account creates (user's choice, option A).
+- 2026-12-13: The app-start loading screen keeps the partner's navy radial fade and teal bar gradients, the second named gradient exception after the Home greeting (user's choice).
+- 2026-12-13: The favicon is the SmartRisk box logo (frontend/public/favicon.svg), replacing the website favicon URL.
 - 2026-12-12: Dashboard High Risks KPI and monthly snapshots count elevated risks on the same rated band as reports (user's choice); snapshots_monthly.high_risk_basis (migration 085) stops deltas comparing counts made on different rules.
 - 2026-12-12: Report Builder rates a risk on its residual band when controls are applied (control effectiveness above 0), else on its inherent band, through one function, risk_status.rated_band (partner feedback).
 - 2026-12-08: The bell dropdown is titled "Notifications" (was "Owner answers"), user's choice.
@@ -2464,3 +2468,24 @@ Raised by: Claude while building the report fix. Stored monthly snapshots counte
 Options: Switch snapshots and the dashboard KPI to the rated band; keep them inherent and hide the report arrow.
 Chosen: The user chose to switch. `snapshot.count_rated_elevated` feeds the dashboard KPI and new snapshots. Migration 085 adds `snapshots_monthly.high_risk_basis` ('inherent' on old rows, 'rated' on new), and deltas compare only rows on the same rule.
 Why: One rating everywhere, so the report and the dashboard never disagree on how many risks are high. Old snapshots cannot be recounted, so they are marked rather than compared.
+
+---
+
+## Session 39: December 13, 2026: Loading Screen and Pulse Use Notice
+
+**Decision: One-time Pulse use notice per account (December 13, 2026)**
+Raised by: Partner build notes (Chinedu, checked against staging 07df63c) with mockups 01 to 03.
+Chosen: GET /me returns notice_version, notice_accepted_at, notice_browser, current_notice_version and notice_required. POST /me/notice records the current version with server time and the browser (user agent cut to 512), answers 409 for any other version, changes nothing when the version is already accepted (row lock, so two tabs never write two rows) and writes NOTICE_ACCEPTED / Account to the active workspace from the signed token. The frontend gate (RequireNotice) sends every signed-in account to /notice until accepted; public /external, /submit and /respond pages are never gated. The audit action and module follow the existing uppercase and capitalised values, not the lowercase ones in the notes.
+Why: One record per account and one version constant, so a change of wording asks everyone once and a typo fix asks no one. The gate is frontend only, as the notes specify; the API does not refuse other calls.
+
+**Decision: New sign-ups accept before setup (December 13, 2026)**
+Raised by: Claude. The notes want the notice before Step 1 but the Audit Log needs a workspace, which a new account does not have yet.
+Options: A) notice before Step 1, audit row written when the first workspace is created; B) notice only once a workspace exists.
+Chosen: A (user). onboarding.create_workspace adds the row, with the original accepted time, when the account had no active workspace and has accepted. An account that accepts with no workspace and later only joins by invite gets no audit row; the profile fields still record it.
+Why: Matches the partner's test list and keeps the audit trail in the workspace the person creates.
+
+**Decision: Loading screen gradients allowed (December 13, 2026)**
+Raised by: Claude. The partner's splash uses a navy radial fade and a teal fading bar, against the no-gradient rule.
+Options: Solid navy and a solid bar; keep the gradients as a named exception.
+Chosen: Keep them (user). Second named exception after the Home greeting sky fade; nowhere else.
+Why: The partner designed it this way and it shows only while the app starts.

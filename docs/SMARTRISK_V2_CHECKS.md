@@ -92,6 +92,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F14 | A save that fails says why wherever the user is: a toast, the error in the sticky or top banner beside its Save button, and the bad field marked, scrolled into view and focused. Never only a line at the bottom of the page. |
 | F16 | After an action saves data the page already shows (AI generate, approve, edit), invalidate the queries that feed it, so reopening a panel never shows a stale cached copy. |
 | F15 | A count shown in more than one place (bell, sidebar, Home) comes from one backend query, and every action that changes it (approve, reject, mark seen) refreshes all of them. |
+| F17 | A request that gets no answer (offline, aborted) shows "Network error. Please check your connection and try again.", never axios's raw "Network Error" text. |
 
 ## G. Browser check (every new screen or email)
 
@@ -181,3 +182,4 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-08 | G7 | The brief button linked to a fixed `app.smartrisksheets.com`, not the configured app address (found while rebuilding the emails). Links now use `app_url()`. |
 | 2026-12-08 | S5 | Report KPI colours came from the request body into a style attribute (found in the redesign review). Now passed through `safe_colour()`. |
 | 2026-12-12 | B5, B17 | Report Builder called controlled risks High or Critical from their inherent band, so the summary said 7 high risks whose residuals were 3 to 6 (partner report). Reports now rate through `rated_band`. Top risks also assumed 5 bands when no matrix was set; now uses `band_count`. Dashboard KPI and snapshots count with `snapshot.count_rated_elevated` (migration 085). |
+| 2026-12-13 | F17 | The Pulse notice showed axios's raw "Network Error" when the accept call got no answer (sandbox browser check). The page now maps it to the plain message. |
