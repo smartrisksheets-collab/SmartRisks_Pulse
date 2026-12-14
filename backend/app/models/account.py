@@ -21,6 +21,10 @@ class Account(Base):
     created_via   = Column(String, nullable=True)
     token_version    = Column(Integer,      nullable=False, server_default="1")
     max_workspaces   = Column(SmallInteger, nullable=False, server_default="1")
+    # Pulse use notice (migration 086): last accepted version, server time, browser.
+    notice_version     = Column(String(16), nullable=True)
+    notice_accepted_at = Column(DateTime(timezone=True), nullable=True)
+    notice_accepted_ua = Column(String(512), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

@@ -9,6 +9,9 @@ import { useAuthStore } from '../store/authStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useDashboard } from '../hooks/useDashboard';
 import { useCanDo } from '../utils/permissions';
+import { LineChart } from 'lucide-react';
+import EmptyGuide, { type EmptyGuideAction } from '../components/ui/EmptyGuide';
+import { EMPTY_GUIDES } from '../utils/emptyGuides';
 import { getIncidentStats } from '../services/incidents';
 import type { IncidentStats } from '../types/incident';
 import OverviewTab, { type TabKey } from '../components/analytics/OverviewTab';
@@ -40,6 +43,7 @@ export default function Analytics() {
   const currency = useSettingsStore(s => s.currency);
   const canManageRisks = useCanDo('manage_risks');
   const canLinkIncidents = useCanDo('review_resolve');
+  const canManageIncidents = useCanDo('manage_incidents');
   const showAuditLink = !!claims?.permissions?.manage_settings;
   const navigate = useNavigate();
   const location = useLocation();
@@ -89,12 +93,21 @@ export default function Analytics() {
     return null;
   };
 
+  const startActions: EmptyGuideAction[] = [
+    ...(hasRisk && canManageRisks ? [{ label: 'Add your first risk', to: '/risks/new' }] : []),
+    ...(hasIncident && canManageIncidents ? [{ label: 'Log an incident', to: '/incidents/new' }] : []),
+  ];
+
   return (
     <div className="pl-app pl-an-page">
       <div className="pl-an-head">
         <p className="pl-intro">The detail behind the dashboard figures.</p>
         <span className="pl-meta" aria-live="polite">{isFetching ? 'Refreshing…' : updated}</span>
       </div>
+
+      {data && data.pressure.active_risks === 0 && data.correlation.incidents_total === 0 && (
+        <EmptyGuide guide={EMPTY_GUIDES.analytics} icon={LineChart} actions={startActions} card />
+      )}
 
       <nav className="pl-tabs" aria-label="Analytics sections">
         {tabs.map(t => {

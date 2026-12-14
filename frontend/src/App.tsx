@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GoogleOAuthProvider } from '@react-oauth/google';
@@ -7,8 +7,16 @@ import type { Permissions } from './types/auth';
 import type { ModuleKey } from './types/api';
 import { ToastProvider } from './components/layout/Toast';
 import { applyCachedBrandColors } from './utils/brand';
+import { hideSplash, isUngatedPath } from './utils/splash';
+import {
+  AnalyticsPage, CreateWorkspacePage, IncidentFormPagePage, IncidentsPage,
+  ReportBuilderPage, RiskFormPagePage, RiskRegisterPage, SettingsPage,
+} from './utils/routeChunks';
+import { useProfile } from './services/profile';
+import RequireNotice from './components/layout/RequireNotice';
+import PageLoader from './components/layout/PageLoader';
 
-// ── Eager: shell, auth flow, and the two most-visited app pages ──────────
+// ── Eager: shell, sign-in flow and Home (the first screens) ──────────────
 import NotFound       from './pages/NotFound';
 import PageShell      from './components/layout/PageShell';
 import Login          from './pages/Login';
@@ -17,23 +25,24 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword  from './pages/ResetPassword';
 import WorkspacePicker from './pages/WorkspacePicker';
 import VerifyPin      from './pages/VerifyPin';
-import CreateWorkspace from './pages/CreateWorkspace';
 import SetupReady     from './pages/SetupReady';
 import AcceptInvite   from './pages/AcceptInvite';
 import PlanExpired    from './pages/PlanExpired';
+import PulseNotice    from './pages/PulseNotice';
 import Home           from './pages/Home';
-import RiskRegister   from './pages/RiskRegister';
-import RiskFormPage   from './pages/RiskFormPage';
-import IncidentFormPage from './pages/IncidentFormPage';
-import Incidents      from './pages/Incidents';
 
 // Apply the last workspace colors before React draws anything, so pages do not flash teal.
 applyCachedBrandColors();
 
 // ── Lazy: heavy or infrequently visited pages ─────────────────────────────
-const ReportBuilder    = lazy(() => import('./pages/ReportBuilder'));
-const Analytics        = lazy(() => import('./pages/Analytics'));
-const Settings         = lazy(() => import('./pages/Settings'));
+const RiskRegister     = RiskRegisterPage;
+const Incidents        = IncidentsPage;
+const RiskFormPage     = RiskFormPagePage;
+const IncidentFormPage = IncidentFormPagePage;
+const CreateWorkspace  = CreateWorkspacePage;
+const ReportBuilder    = ReportBuilderPage;
+const Analytics        = AnalyticsPage;
+const Settings         = SettingsPage;
 const Frameworks       = lazy(() => import('./pages/Frameworks'));
 const Help             = lazy(() => import('./pages/Help'));
 const MyProfile        = lazy(() => import('./pages/MyProfile'));
@@ -47,14 +56,6 @@ const TokenManager     = lazy(() => import('./pages/TokenManager'));
 const OwnerRespond     = lazy(() => import('./pages/OwnerRespond'));
 const OwnerFollowUp    = lazy(() => import('./pages/OwnerFollowUp'));
 
-function PageLoader() {
-  return (
-    <div className="page-loader">
-      <div className="sr-spinner" />
-    </div>
-  );
-}
-
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
 });
@@ -65,7 +66,27 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!token) return <Navigate to="/login" state={{ from: location }} replace />;
   if (claims?.pending_tenant_id && !claims?.active_tenant_id) return <Navigate to="/verify-pin" replace />;
   if (!claims?.active_tenant_id) return <Navigate to="/workspaces" replace />;
-  return <>{children}</>;
+  return <RequireNotice>{children}</RequireNotice>;
+}
+
+// Workspace setup: an account with no workspace yet accepts the notice first.
+// An account that already has workspaces is asked once it enters one.
+function RequireNoticeBeforeSetup({ children }: { children: React.ReactNode }) {
+  const claims = useAuthStore(s => s.claims);
+  if ((claims?.workspaces ?? []).length > 0) return <>{children}</>;
+  return <RequireNotice>{children}</RequireNotice>;
+}
+
+// The loading screen never stays up when signed out, on pages outside the notice
+// gate, or while the notice (or a failed /me) is shown. Gated pages close it
+// through RequireNotice and Home (utils/splash).
+function SplashHider() {
+  const token = useAuthStore(s => s.token);
+  const { pathname } = useLocation();
+  const { data, isError } = useProfile();
+  const close = !token || isUngatedPath(pathname) || (isError && !data) || !!data?.notice_required;
+  useEffect(() => { if (close) hideSplash(); }, [close, pathname]);
+  return null;
 }
 
 // One permission, or a list where any one is enough.
@@ -104,7 +125,8 @@ export default function App() {
   const appContent = (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-      <BrowserRouter>
+      <BrowserRouter useTransitions={false}>
+        <SplashHider />
         <Routes>
           <Route path="/login"           element={<Login />} />
           <Route path="/register"        element={<Register />} />
@@ -117,13 +139,14 @@ export default function App() {
           <Route path="/accept-invite"        element={<AcceptInvite />} />
 
           <Route path="/expired"    element={<PlanExpired />} />
+          <Route path="/notice"     element={<PulseNotice />} />
           <Route path="/verify-pin" element={<VerifyPin />} />
           <Route path="/workspaces" element={
             <RequireToken><WorkspacePicker /></RequireToken>
           } />
 
           <Route path="/workspaces/create" element={
-            <RequireToken><CreateWorkspace /></RequireToken>
+            <RequireToken><RequireNoticeBeforeSetup><Suspense fallback={<PageLoader />}><CreateWorkspace /></Suspense></RequireNoticeBeforeSetup></RequireToken>
           } />
 
           <Route path="/workspaces/ready" element={

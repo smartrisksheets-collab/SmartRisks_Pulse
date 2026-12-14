@@ -8,6 +8,20 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-14: The loading screen stays at least 4.5 s on the first screen after sign-in or reload, so its animation plays once in full (partner's request); tagline says "risk posture".
+- 2026-12-14: Help cards flip above their button when there is no room below and scroll if taller than the screen (CHECKS F23).
+- 2026-12-14: Pages with no data on a new workspace show a guided empty state (what, why, first actions by permission, Help link), wording in utils/emptyGuides.ts (user's choice; CHECKS F22).
+- 2026-12-14: One shared PageLoader (teal ring, "Loading page", the loading screen's slow and offline messages) is the loading state for every page; white spinners are not used on light pages (CHECKS F21).
+- 2026-12-14: Router navigations do not use React transitions (useTransitions={false}), so a nav click shows the page spinner at once instead of holding the old page while code downloads (CHECKS F20).
+- 2026-12-14: Only Home and sign-in stay in the main JS file (budget 200 KB gzipped, CHECKS F19); other pages and xlsx load on demand, and likely pages prefetch after the first screen unless Data Saver or 2G.
+- 2026-12-14: Sign-out never waits for the server: POST /auth/logout is sent with keepalive, a "Signing you out" cover shows at once and the page still fully reloads; index.html shows a spinner until the app code runs (user report on 3G).
+- 2026-12-14: The loading screen shows once per page load, after sign-in and the notice, and stays until the first page is ready (Home's data); no time cut-off, with slow (8 s) and offline messages. Never on the sign-in page (user's choice).
+- 2026-12-13: Every signed-in account accepts a one-time Pulse use notice (version in settings.CURRENT_NOTICE_VERSION, text per version in src/utils/noticeText.ts), recorded per account on accounts (migration 086) and in the Audit Log as NOTICE_ACCEPTED / Account.
+- 2026-12-13: New sign-ups accept the notice before setup Step 1; its Audit Log row is written to the first workspace the account creates (user's choice, option A).
+- 2026-12-13: The app-start loading screen keeps the partner's navy radial fade and teal bar gradients, the second named gradient exception after the Home greeting (user's choice).
+- 2026-12-13: The favicon is the SmartRisk box logo (frontend/public/favicon.svg), replacing the website favicon URL.
+- 2026-12-12: Dashboard High Risks KPI and monthly snapshots count elevated risks on the same rated band as reports (user's choice); snapshots_monthly.high_risk_basis (migration 085) stops deltas comparing counts made on different rules.
+- 2026-12-12: Report Builder rates a risk on its residual band when controls are applied (control effectiveness above 0), else on its inherent band, through one function, risk_status.rated_band (partner feedback).
 - 2026-12-08: The bell dropdown is titled "Notifications" (was "Owner answers"), user's choice.
 - 2026-12-08: "Owner Follow-up" reads "Follow-up" everywhere it shows, the Settings tab included (user's choice, replaces the 2026-12-02 choice to keep the tab name). Route and code names unchanged.
 - 2026-12-08: Every email is built on services/email_layout.py. Workspace emails lead with the workspace logo (first letter when none) and name, SmartRisk only in the footer; password, trial, receipt and internal emails stay SmartRisk-branded (user's choice). The report email follows the workspace rule, replacing the 2026-11-21 note that it stays SmartRisk-branded.
@@ -2446,3 +2460,90 @@ Why: No new public write path to secure; the reviewer sees the new submission in
 Raised by: Designs 17 and 18 show sample figures (health 59, posture, bullets).
 Chosen: The report email shows executive-dashboard KPIs when present, else only the block figures present, posture cells only when present, and bullets from AI, the dashboard or derived. The brief tiles come from the payload. Links use FRONTEND_URL; the brief button had a fixed `app.smartrisksheets.com`.
 Why: An email must never show a number the workspace does not have.
+
+---
+
+## Session 38: December 12, 2026: Report Builder Residual Rating
+
+**Decision: Reports rate controlled risks on their residual band (December 12, 2026)**
+Raised by: Partner (WhatsApp). The report summary said "7 risks are rated High or Critical" while those 7 had controls applied and residuals of 3 to 6, within or near appetite.
+Options: Keep the inherent band on reports; switch to the residual band for every risk; residual band only where controls are applied, inherent otherwise.
+Chosen: `risk_status.rated_band`: control effectiveness above 0 and a residual on file gives the residual's band on the workspace matrix; otherwise the stored inherent band. The report loader applies it once, so every block, the PDF, the PPTX and the AI facts follow. The inherent band stays on each report row for context.
+Why: A risk with working controls is not a priority on its before-controls score. Without a control rating, residual equals inherent, so the fallback changes nothing for unrated risks and keeps the stored band exactly.
+
+**Decision: Dashboard and snapshots use the same rating (December 12, 2026)**
+Raised by: Claude while building the report fix. Stored monthly snapshots counted elevated risks on the inherent band, so the report's High Risks arrow would show a false drop.
+Options: Switch snapshots and the dashboard KPI to the rated band; keep them inherent and hide the report arrow.
+Chosen: The user chose to switch. `snapshot.count_rated_elevated` feeds the dashboard KPI and new snapshots. Migration 085 adds `snapshots_monthly.high_risk_basis` ('inherent' on old rows, 'rated' on new), and deltas compare only rows on the same rule.
+Why: One rating everywhere, so the report and the dashboard never disagree on how many risks are high. Old snapshots cannot be recounted, so they are marked rather than compared.
+
+---
+
+## Session 39: December 13, 2026: Loading Screen and Pulse Use Notice
+
+**Decision: One-time Pulse use notice per account (December 13, 2026)**
+Raised by: Partner build notes (Chinedu, checked against staging 07df63c) with mockups 01 to 03.
+Chosen: GET /me returns notice_version, notice_accepted_at, notice_browser, current_notice_version and notice_required. POST /me/notice records the current version with server time and the browser (user agent cut to 512), answers 409 for any other version, changes nothing when the version is already accepted (row lock, so two tabs never write two rows) and writes NOTICE_ACCEPTED / Account to the active workspace from the signed token. The frontend gate (RequireNotice) sends every signed-in account to /notice until accepted; public /external, /submit and /respond pages are never gated. The audit action and module follow the existing uppercase and capitalised values, not the lowercase ones in the notes.
+Why: One record per account and one version constant, so a change of wording asks everyone once and a typo fix asks no one. The gate is frontend only, as the notes specify; the API does not refuse other calls.
+
+**Decision: New sign-ups accept before setup (December 13, 2026)**
+Raised by: Claude. The notes want the notice before Step 1 but the Audit Log needs a workspace, which a new account does not have yet.
+Options: A) notice before Step 1, audit row written when the first workspace is created; B) notice only once a workspace exists.
+Chosen: A (user). onboarding.create_workspace adds the row, with the original accepted time, when the account had no active workspace and has accepted. An account that accepts with no workspace and later only joins by invite gets no audit row; the profile fields still record it.
+Why: Matches the partner's test list and keeps the audit trail in the workspace the person creates.
+
+**Decision: Loading screen gradients allowed (December 13, 2026)**
+Raised by: Claude. The partner's splash uses a navy radial fade and a teal fading bar, against the no-gradient rule.
+Options: Solid navy and a solid bar; keep the gradients as a named exception.
+Chosen: Keep them (user). Second named exception after the Home greeting sky fade; nowhere else.
+Why: The partner designed it this way and it shows only while the app starts.
+
+---
+
+## Session 40: December 14, 2026: Loading Screen Once, Until Home Loads
+
+**Decision: Loading screen after sign-in, until Home has loaded (December 14, 2026)**
+Raised by: User, after testing Session 39 (the screen showed at app open, before sign-in, and hid after the session check or 10 s).
+Chosen (user): Sign in, notice if not accepted, then the loading screen until the first page is ready (Home's data or error; any other page when it opens), shown once per page load and never on the sign-in page or other ungated pages. The 10 s cut-off is removed; after 8 s it says the network may be slow, and while offline it says there is no network. A reload by an account that accepted the notice shows it at once (browser key sr-notice-ok); after a version bump that account sees it once before the notice.
+Why: The user wants the screen to cover the real wait for Home and to explain a slow or missing connection instead of guessing a time.
+
+**Decision: Sign-out does not wait on the network (December 14, 2026)**
+Raised by: User. Signing out on 3G left a blank screen for a long time.
+Options: Navigate inside the app without a reload; keep the full reload but stop waiting and show feedback.
+Chosen: Keep the full reload so no signed-out account's data stays in memory; send the logout call with keepalive (it still revokes the refresh token), cover the page with "Signing you out" at once, and draw a spinner from index.html until the app code runs.
+Why: Instant feedback on any network without weakening sign-out.
+
+**Decision: Split pages out of the main file and prefetch likely pages (December 14, 2026)**
+Raised by: User. The first Analytics click on 3G was slow; one 264 KB gzipped main file held every page plus xlsx.
+Options: Leave as is (pages cache after the first visit); lazy-load pages only; lazy-load pages and xlsx plus prefetch likely pages after the first screen.
+Chosen (user approved): Lazy-load every page except Home and sign-in, load xlsx only on import, prefetch likely pages one at a time when idle, by module and permission, skipped on Data Saver or 2G. Main file budget 200 KB gzipped (CHECKS F19).
+Why: Faster sign-in page and first clicks on slow networks without spending data for users who limit it.
+
+**Decision: Nav clicks show feedback at once (December 14, 2026)**
+Raised by: User. On 3G, clicking Users changed the URL but the old page stayed for 1 to 2 s, inviting repeat clicks.
+Options: Keep transitions and add a separate pending bar (BrowserRouter exposes no pending state); turn transitions off so the existing page spinner shows.
+Chosen: Turn transitions off, and draw already downloaded pages directly so they never flash the spinner.
+Why: Immediate, familiar feedback with one setting and no new UI.
+
+**Decision: One visible loading state for every page (December 14, 2026)**
+Raised by: User. Pages showed a blank area while loading (the white spinner was invisible on light pages).
+Options: Recolour the old spinner only; a shared PageLoader with label and network messages.
+Chosen: Shared PageLoader in teal with "Loading page", the slow (8 s) and offline messages used by the app loading screen.
+Why: Users always see that something is happening and why it may be slow, with one component to maintain.
+
+**Decision: Guided empty states for new workspaces (December 14, 2026)**
+Raised by: User. A fresh account showed one-line "No ... yet" messages that did not tell users what to do.
+Options: Guided empty states; guided states plus recurring page tips; leave as is.
+Chosen (user, after mockups): Guided empty states on Risk Register, Incidents, Analytics, Report Builder and Users, shown only while the workspace has no data for that page.
+Why: Direction exactly when users need it, no backend change, and it disappears on its own.
+
+**Decision: Help cards stay on screen (December 14, 2026)**
+Raised by: User. A Help card opened from a link near the bottom of the screen ran off the page.
+Chosen: Place below the button when it fits, else above, else pinned to the bottom edge with inner scrolling. Applies to every Help "?" in the app.
+Why: The card is always readable without changing how Help works.
+
+**Decision: Minimum loading screen time 4.5 s (December 14, 2026)**
+Raised by: Partner, through the user. He wants the loading animation shown long enough by default.
+Options: Close as soon as Home is ready (previous, min 500 ms); hold for a fixed minimum.
+Chosen (user): Hold the first screen for at least 4.5 s, one full cycle of the three messages; slower loads still wait for the data. Other closes (sign-in, notice, errors) stay near-instant. The tagline changes from "risk picture" to "risk posture".
+Why: Partner's brand preference; the user accepted the extra wait after discussing it.

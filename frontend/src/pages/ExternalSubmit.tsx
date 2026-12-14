@@ -122,7 +122,7 @@ export default function ExternalSubmit() {
       <div className="sf-wrap">
         <div className="sf-head" style={{ borderRadius: 14 }}>
           <div style={{ textAlign: 'center', padding: '24px 0' }}>
-            <div className="sr-spinner" style={{ margin: '0 auto' }} />
+            <div className="page-loader-ring" style={{ margin: '0 auto' }} role="status" aria-label="Loading" />
           </div>
         </div>
       </div>

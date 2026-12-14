@@ -3,7 +3,12 @@
 // each is added, review the AI text, then export as PDF or PowerPoint, or email it.
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, MoreHorizontal } from 'lucide-react';
+import { ChevronDown, FileBarChart, MoreHorizontal } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import EmptyGuide from '../components/ui/EmptyGuide';
+import { EMPTY_GUIDES } from '../utils/emptyGuides';
+import { getViewCounts } from '../services/risks';
+import { useAuthStore } from '../store/authStore';
 import BlockSelector from '../components/reports/BlockSelector';
 import BlockCanvas from '../components/reports/BlockCanvas';
 import ReportDetails from '../components/reports/ReportDetails';
@@ -22,6 +27,16 @@ export default function ReportBuilder() {
   const { ask, confirmProps } = useConfirm();
   const canPrint = useCanDo('print_reports');
   const canAI    = useCanDo('generate_ai');
+  const canManageRisks = useCanDo('manage_risks');
+  const hasRisk  = useAuthStore(s => s.claims?.modules?.includes('risk') ?? false);
+  // Same query and cache as the Risk Register's unfiltered counts.
+  const riskCounts = useQuery({
+    queryKey: ['risks', 'views', {}],
+    queryFn: () => getViewCounts({}),
+    staleTime: 2 * 60 * 1000,
+    enabled: hasRisk,
+  });
+  const noRisks = hasRisk && riskCounts.data?.all === 0;
 
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen,   setMoreOpen]   = useState(false);
@@ -209,6 +224,15 @@ export default function ReportBuilder() {
           </div>
         </div>
       </div>
+
+      {noRisks && (
+        <EmptyGuide
+          guide={EMPTY_GUIDES.reports}
+          icon={FileBarChart}
+          actions={canManageRisks ? [{ label: 'Add your first risk', to: '/risks/new' }] : []}
+          card
+        />
+      )}
 
       {rb.period.preset === 'custom' && (
         <div className="pl-rb-custom">

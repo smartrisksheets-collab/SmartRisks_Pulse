@@ -80,6 +80,11 @@ def _guard_rules(fs: dict) -> str:
             "- allow_percentages is FALSE. Do NOT use percentage framing. "
             "State counts and totals only, e.g. '3 of 4 risks', never '75% of risks'."
         )
+    lines.append(
+        "- RATING: every risk level and the elevated count are rated on residual where controls "
+        "are applied, and on inherent where none are. elevated_before_controls, when present, is "
+        "context only. Never describe a risk by its before-controls band."
+    )
     if not fs.get("incidents_enabled", True):
         lines.append(
             "- incidents_enabled is FALSE. Do NOT reference incidents in any form."
@@ -115,10 +120,10 @@ def _guard_rules(fs: dict) -> str:
             "- POSTURE is CONTROLLED: no appetite breaches, exposure not elevated. "
             "Do NOT use alarm language (demands, urgent, critical, dangerous, immediate, "
             "escalation) and do NOT predict future breaches or exceedances beyond what the "
-            "evidence states. If elevated inherent-severity counts are present alongside "
-            "this controlled posture, say plainly that control effectiveness is what is "
-            "holding residual exposure down — do not present the inherent count alone as "
-            "alarming. Name at most one item warranting ordinary monitoring, in a measured tone."
+            "evidence states. If elevated_before_controls is higher than the elevated count, "
+            "say plainly that control effectiveness is what is holding residual exposure down; "
+            "do not present the before-controls count alone as alarming. Name at most one item "
+            "warranting ordinary monitoring, in a measured tone."
         )
     elif posture == "watch":
         lines.append(
@@ -202,6 +207,7 @@ def _build_prompt(
             "risks": {
                 "total":        fs.get("counts", {}).get("active"),
                 "elevated":     fs.get("counts", {}).get("elevated"),
+                "elevated_before_controls": fs.get("counts", {}).get("inherent_elevated"),
                 "avg_residual": fs.get("scores", {}).get("avg_residual"),
                 "by_treatment": rs.get("by_treatment"),
             },
@@ -230,6 +236,7 @@ def _build_prompt(
             "exposure_index":    fs.get("scores", {}).get("exposure_index"),
             "exposure_label":    ei.get("label"),
             "elevated_count":    fs.get("counts", {}).get("elevated"),
+            "elevated_before_controls": fs.get("counts", {}).get("inherent_elevated"),
             "total_risks":       fs.get("counts", {}).get("active"),
             "avg_residual":      fs.get("scores", {}).get("avg_residual"),
             "governance":        fs.get("governance", {}),
@@ -354,6 +361,7 @@ def _build_prompt(
             "exposure_label":    ei.get("label"),
             "exposure_index":    fs.get("scores", {}).get("exposure_index"),
             "elevated_count":    fs.get("counts", {}).get("elevated"),
+            "elevated_before_controls": fs.get("counts", {}).get("inherent_elevated"),
             "total_risks":       fs.get("counts", {}).get("active"),
             "breach_count":      fs.get("governance", {}).get("breach_count", 0),
             "governance":        fs.get("governance", {}),

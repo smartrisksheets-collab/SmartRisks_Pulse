@@ -8,6 +8,7 @@ import { usePaged } from '../hooks/usePaged';
 import { Pager } from '../components/ui/Pager';
 import type { SubmissionToken } from '../types/submission';
 import Explain from '../components/help/Explain';
+import PageLoader from '../components/layout/PageLoader';
 
 const BASE_URL = window.location.origin;
 
@@ -96,7 +97,7 @@ export default function TokenManager() {
         </p>
 
         {isLoading ? (
-          <div style={{ padding: 32, textAlign: 'center' }}><div className="sr-spinner" style={{ margin: '0 auto' }} /></div>
+          <PageLoader />
         ) : !tokens?.length ? (
           <div style={{ padding: '24px 16px', color: 'var(--muted)', fontSize: 14 }}>
             No submission links yet. Create one to get started.

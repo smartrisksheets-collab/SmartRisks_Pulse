@@ -153,6 +153,47 @@ def elevated_phrase(cfg: MatrixConfig | None) -> str:
     return " or ".join(top)
 
 
+def has_controls_applied(control_effectiveness: int | None) -> bool:
+    """A control is rated above 0. Not assessed (None) and 0 leave residual equal to inherent."""
+    return control_effectiveness is not None and control_effectiveness > 0
+
+
+def rated_band(
+    *,
+    level_index: int | None,
+    level: str | None,
+    residual: float | None,
+    control_effectiveness: int | None,
+    cfg: MatrixConfig | None,
+) -> tuple[int, str]:
+    """(level_index, label) a risk is rated at on reports (decision 2026-12-12).
+
+    Controls applied and a residual on file: the residual's band on this workspace's matrix.
+    Otherwise the stored inherent band. The one rule every report surface calls.
+    """
+    if residual is not None and has_controls_applied(control_effectiveness):
+        return band_for_score(residual, cfg)
+    if level_index is not None:
+        return level_index, str(level or "")
+    return 1, str(level or "")
+
+
+def is_rated_elevated(
+    *,
+    level_index: int | None,
+    level: str | None,
+    residual: float | None,
+    control_effectiveness: int | None,
+    cfg: MatrixConfig | None,
+) -> bool:
+    """Elevated on the rated band. Reports, dashboard KPIs and snapshots all count with this."""
+    idx, _ = rated_band(
+        level_index=level_index, level=level, residual=residual,
+        control_effectiveness=control_effectiveness, cfg=cfg,
+    )
+    return is_elevated_index(idx, band_count(cfg))
+
+
 def round_avg_residual(value: float) -> int:
     """Average residual as shown on every surface: a whole number, halves round up (6.5 -> 7)."""
     return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))

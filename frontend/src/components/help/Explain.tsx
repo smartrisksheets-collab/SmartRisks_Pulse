@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -11,11 +11,13 @@ import { withBold } from '../../utils/richText';
 interface ExplainProps {
   id:       string;
   variant?: 'inline' | 'corner';
+  /** Show this text as a link instead of the small ? button. */
+  label?: string;
 }
 
 interface PopPos { top: number; left: number; }
 
-export default function Explain({ id, variant = 'inline' }: ExplainProps) {
+export default function Explain({ id, variant = 'inline', label }: ExplainProps) {
   const { data: entries } = useHelpEntries();
   const perms    = useAuthStore(s => s.claims?.permissions ?? null);
   const navigate = useNavigate();
@@ -30,6 +32,21 @@ export default function Explain({ id, variant = 'inline' }: ExplainProps) {
       console.warn(`[help] no entry for id "${id}"`);
     }
   }, [entries, entry, id]);
+
+  // Keep the card on screen: below the button when it fits, otherwise above it,
+  // otherwise pinned to the bottom edge (the card scrolls if taller than the screen).
+  // Runs before paint, so the card never shows off screen first.
+  useLayoutEffect(() => {
+    const pop = popRef.current;
+    const r = btnRef.current?.getBoundingClientRect();
+    if (!pos || !pop || !r) return;
+    const h = pop.offsetHeight;
+    const below = r.bottom + 8;
+    const above = r.top - 8 - h;
+    const maxTop = window.innerHeight - HELP_POP_GUTTER - h;
+    const top = below <= maxTop ? below : above >= HELP_POP_GUTTER ? above : Math.max(HELP_POP_GUTTER, maxTop);
+    pop.style.setProperty('--ex-top', `${top}px`);
+  }, [pos]);
 
   useEffect(() => {
     if (!open) return;
@@ -76,12 +93,12 @@ export default function Explain({ id, variant = 'inline' }: ExplainProps) {
       <button
         ref={btnRef}
         type="button"
-        className="ex-btn"
-        aria-label={`What is ${entry.title}?`}
+        className={label ? 'ex-btn ex-btn-text' : 'ex-btn'}
+        aria-label={label ? undefined : `What is ${entry.title}?`}
         aria-expanded={open}
         onClick={toggle}
       >
-        ?
+        {label ?? '?'}
       </button>
 
       {pos && createPortal(

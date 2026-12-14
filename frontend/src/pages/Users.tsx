@@ -24,6 +24,9 @@ import { usePaged } from "../hooks/usePaged";
 import { Pager } from "../components/ui/Pager";
 import { initialsOf } from "../components/home/links";
 import JoinByDomainPanel from "../components/users/JoinByDomainPanel";
+import { UserPlus } from "lucide-react";
+import EmptyGuide from "../components/ui/EmptyGuide";
+import { EMPTY_GUIDES } from "../utils/emptyGuides";
 
 // ── local toast hook ──────────────────────────────────────────────────────
 
@@ -450,6 +453,14 @@ export default function Users() {
             </div>
           </div>
         </div>
+
+        {!isLoading && members.length === 1 && activeCount < maxUsers && (
+          <EmptyGuide
+            guide={EMPTY_GUIDES.users}
+            icon={UserPlus}
+            actions={[{ label: "Invite your team", onClick: () => setShowInvite(true) }]}
+          />
+        )}
 
         {/* Filters */}
         <div className="filters">

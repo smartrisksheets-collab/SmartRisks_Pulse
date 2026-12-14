@@ -25,6 +25,7 @@ class SnapshotMonthly(Base):
     month_date = Column(Date)
     avg_residual = Column(Numeric)
     high_risk_count = Column(Integer)
+    high_risk_basis = Column(String, nullable=False, server_default='inherent')  # migration 085
     total_risks = Column(Integer)
     control_effectiveness = Column(Numeric)
     control_strength_pct  = Column(Numeric)

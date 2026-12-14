@@ -59,7 +59,9 @@ async def test_get_profile_needs_no_workspace(client: AsyncClient, session: Asyn
     acc, email, h = await _account(session)
     r = await client.get("/api/v1/me", headers=h)
     assert r.status_code == 200, r.text
-    assert r.json()["data"] == {"first_name": "Ada", "last_name": "Obi", "email": email, "avatar_url": None}
+    d = r.json()["data"]
+    assert {k: d[k] for k in ("first_name", "last_name", "email", "avatar_url")} == {
+        "first_name": "Ada", "last_name": "Obi", "email": email, "avatar_url": None}
 
 
 @pytest.mark.asyncio

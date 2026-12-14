@@ -6,7 +6,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Download, MoreHorizontal, Plus, SlidersHorizontal, Upload } from 'lucide-react';
+import { Download, FileText, MoreHorizontal, Plus, SlidersHorizontal, Upload } from 'lucide-react';
+import EmptyGuide from '../components/ui/EmptyGuide';
+import { EMPTY_GUIDES } from '../utils/emptyGuides';
 import { useRisks } from '../hooks/useRisks';
 import { useLookups } from '../hooks/useLookups';
 import { useMatrix } from '../hooks/useMatrix';
@@ -436,12 +438,14 @@ export default function RiskRegister() {
                 <p className="pl-caption">Try another view or clear the filters.</p>
               </>
             ) : (
-              <>
-                <p className="pl-item-title">No risks yet</p>
-                <p className="pl-caption">
-                  {canManage ? 'Add your first risk, or import a spreadsheet.' : 'Risks appear here once someone adds them.'}
-                </p>
-              </>
+              <EmptyGuide
+                guide={EMPTY_GUIDES.risks}
+                icon={FileText}
+                actions={canManage ? [
+                  { label: 'Add your first risk', to: '/risks/new' },
+                  { label: 'Import a spreadsheet', onClick: () => setShowImport(true) },
+                ] : []}
+              />
             )}
           </div>
         )}

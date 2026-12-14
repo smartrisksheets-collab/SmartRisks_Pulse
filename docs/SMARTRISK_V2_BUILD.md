@@ -3,7 +3,7 @@
 **Product:** SmartRisk Pulse v2
 **Stack:** FastAPI + React + Supabase + Render + Vercel
 **Setup document:** SMARTRISK_V2_SETUP.md
-**Last updated:** November 30, 2026
+**Last updated:** December 14, 2026
  
 ---
  
@@ -16,110 +16,70 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 37, December 8, 2026: partner email redesign (all 18 emails on one layout, workspace logo in the header), EXT reference for public form submissions (migration 084) and the workspace logo on the owner reply and PIN pages, pushed to staging. Previous: Session 36, December 2, 2026: partner feedback polish (Follow-ups rename, review window, AI currency, AI analysis on reopen) and the email escaping fix on staging. Previous: Session 35, December 1, 2026: owner response loop batches 1 to 5 (migrations 078 to 083). Sessions 34 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 084 in Supabase staging, then send real test emails from staging (invite, password reset, public form submit and return, owner follow-up) and check them in Gmail and Outlook against /mnt/project-files/emails/redesign-built/. Then check the logo on the owner reply page and the Workspace PIN page. Earlier: the Session 36 checks (Follow-ups label, review window, ₦ in a new incident AI analysis) and the Session 35 owner loop test script.
+**Status:** Session 40, December 14, 2026: loading screen shows once after sign-in and the notice until Home has loaded, with slow and offline messages, plus faster first page clicks via lazy pages and prefetch (frontend only), pushed to staging. Previous: Session 39, December 13, 2026: loading screen and one-time Pulse use notice (migration 086). Previous: Session 38, December 12, 2026: Report Builder residual rating (migration 085). Sessions 37 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 086 (and 084, 085 if still outstanding) in Supabase staging before the backend deploys, then on staging open /login (no loading screen), sign in (notice if not accepted, then the loading screen until Home loads), try Slow 3G and Offline in DevTools for the two messages, register a new account (notice before Step 1, finish setup, check the Audit Log row), accept an invite and sign in with Google (both must see the notice), and check My profile, Notices you've accepted. Earlier checks still open: Report Builder High or Critical count against the register's Residual column, real test emails in Gmail and Outlook, logo on the owner reply and PIN pages.
 
 ---
 
-### Session 37: December 8, 2026, Partner Email Redesign (18 Emails), EXT Reference, Workspace Logo on Owner Reply and PIN Pages
+### Session 40: December 14, 2026, Loading Screen Once, Until Home Loads
 
-Built on staging 311fef8 from the partner's 18 email designs (/mnt/project-files/emails/redesign/). Pushed to staging at the user's request, together with the workspace logo fix. Migration 084.
+Built on staging 4b54b5b from the user's flow (sign in, notice, loading screen, Home). Pushed to staging at the user's request. Frontend only, no migration.
 
 **Completed:**
-- New `backend/app/services/email_layout.py`: one card for every email (header, 4px teal bar, body parts, footer with the reason and the company line). Workspace emails (public form, submission link, invite, escalation, owner follow-ups, brief, report) lead with the workspace logo from Settings (first letter on teal when none) and name; SmartRisk appears only in the footer. Password reset and set, trial ended, payment receipt (workspace name as a badge) and internal emails (Ask Pulse gaps, feedback) stay SmartRisk-branded. Every part escapes its text; `safe_colour()` keeps report colours from the request out of style attributes.
-- `services/email.py`, `services/submission.py` (submission link emails), `services/feedback.py` rebuilt on the layout. Callers pass the workspace logo (`external.py`, `submission.py`, `user.py`, `owner_loop.py`, `scheduler/jobs.py`, `routes/reports.py`, brief via `BriefMeta.logo_url`).
-- Migration 084 (`084_external_reference.sql` and `_down.sql`): `external_submissions.reference` (EXT-YYYY-NNNN), backfilled per workspace in date order, unique per workspace, id counter scope `external` seeded. New public submissions take the next number (`external._next_reference`, workspace local year); it shows in emails 01 to 03 and in the submit response (`reference`).
-- Returned public submission: the button is "Submit again" and opens the same public form (`/external/risk` or `/external/incident?workspace_id=`).
-- Report email: tiles, posture and summary only from the report data (executive-dashboard KPIs, else only the block figures present); posture cells only when present. Brief: tiles from the payload (updates, top band count, new incidents), the elevated risk action kept as a note, and the button now uses the app address (`FRONTEND_URL`) instead of the fixed `app.smartrisksheets.com`.
-- Escalation email now has the incident title, owner and an "Open the incident" link (`/incidents?incident=<id>`).
-- Workspace logo fix: owner reply page (`OwnerRespond.tsx`, `RespondView.logo_url`) and Workspace PIN page (`VerifyPin.tsx`, `WorkspaceResponse.logo_url`) show the workspace logo instead of a fixed SR badge.
-- Tests: `tests/test_email_redesign.py` (10), `tests/test_workspace_logo.py`, owner loop fakes accept `logo_url`. Full suite 403 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; SQL 084 run twice on seeded rows (backfill EXT-2025-0001, EXT-2026-0002, counter 2). Frontend lint (1 existing warning in `RecycleBinModal.tsx`) and build passed.
-- Previews of all 18 built emails (desktop and phone): /mnt/project-files/emails/redesign-built/.
-- "Owner Follow-up" now reads "Follow-up" everywhere it shows: the Settings tab and its title and messages (`Settings.tsx`, `OwnerLoopSettings.tsx`), the owner reply page subtitle (`OwnerRespond.tsx`), the help entry (`help_registry.py`) and the audit and error text in `owner_loop.py`. Route `/owner-follow-up` and code names unchanged.
-- Top bar bell dropdown: heading "Owner answers" now reads "Notifications", the link "See all notifications", with matching button and screen reader labels and empty text (`NotificationBell.tsx`).
+- `frontend/index.html`: splash starts hidden; `window.showSplash()` added, `hideSplash()` keeps the element; 10 s cut-off removed; message line for slow network (8 s) and offline/online; at start shown only for a signed-in account that accepted the notice (`sr-notice-ok`) and not on ungated pages.
+- `utils/splash.ts`: `startFirstScreen`, `firstScreenReady`, `rememberNotice`, `isUngatedPath`. `RequireNotice.tsx` opens the screen before the first gated page draws (ready at once unless the page is Home) and records acceptance per account. `Home.tsx` closes it when its data or error arrives. `App.tsx` `SplashHider` closes it when signed out, on ungated pages and while the notice or a failed /me shows.
+- Sign-out on slow networks (user report, 3G): `hooks/useAuth.ts` no longer awaits POST /auth/logout (sent with keepalive), shows a "Signing you out" cover at once, then reloads /login; `index.html` draws a spinner with slow and offline messages until the app code runs. CHECKS F18. Tested on a throttled production build: sign-in page in about 3 s, no blank frame; refresh tokens revoked. Patch: /mnt/project-files/patches/signout-slow-network.patch and .md.
+- Checks: lint (1 existing warning) and build passed; browser check of sign-in (no splash), notice (no splash), splash until held Home data, slow and offline messages, page change, reload with and without acceptance; screenshots in /mnt/project-files/fixes/splash-once-screens/. Patch and notes: /mnt/project-files/patches/splash-once-until-home.patch and .md.
+- Faster first page clicks on slow networks (user report, 3G Analytics click): `utils/routeChunks.ts` (new) holds one loader per page; `App.tsx` now lazy-loads Risk Register, Incidents, both record forms and Create Workspace; `ImportModal.tsx` loads xlsx only when a file is picked; `utils/splash.ts` starts `prefetchLikelyPages()` after the first screen (one page at a time when idle, by module and manage_settings, skipped on Data Saver or 2G). Main file 264 KB to 113 KB gzipped. CHECKS F19 (budget 200 KB). 3G production build: first Analytics 750 ms to 390 ms, sign-in page about 400 ms sooner, Home unchanged; Excel import tested. Patch: /mnt/project-files/patches/lazy-pages-prefetch.patch and .md.
+- Nav clicks respond at once on slow networks (user report: on 3G the URL changed to /users but Incidents stayed on screen for 1 to 2 s): `App.tsx` sets `BrowserRouter useTransitions={false}` so the page spinner shows while page code loads; `utils/routeChunks.ts` `definePage()` draws already downloaded pages directly (no one-frame spinner flash), chosen once per mount. CHECKS F20. 3G production build: spinner within about 70 ms of the click. Patch: /mnt/project-files/patches/nav-click-feedback.patch and .md.
+- Visible loading state on every page (user report: pages looked blank while loading; `.sr-spinner` is white and invisible on light pages): new `components/layout/PageLoader.tsx` (teal ring, "Loading page", slow message at 8 s, offline message; text constants in `utils/splash.ts`), used by App Suspense, RequireNotice, TokenManager, TriageQueue and OwnerFollowUp; ExternalSubmit and OwnerRespond use `.page-loader-ring`. CHECKS F21. Browser checked light, dark, phone, slow and offline. Patch: /mnt/project-files/patches/page-loading-state.patch and .md; screens in /mnt/project-files/fixes/page-loader-screens/.
+- Guided empty pages (user feedback: a new workspace gave no direction): new `components/ui/EmptyGuide.tsx` and wording in `utils/emptyGuides.ts` (what, why, steps, read-only line, Help topic); shown on Risk Register, Incidents (0 incidents, no filters), Analytics (0 active risks and 0 incidents), Report Builder (0 risks) and Users (only member, below limit); buttons by permission; `Explain` gains a text `label`. Follow-ups and Audit Log left as is. CHECKS F22. Browser checked as Admin, light, dark, phone, guides gone after first risk. Patch: /mnt/project-files/patches/empty-page-guides.patch and .md.
+- Help cards stay on screen (user report: the guide's Help card ran off the bottom): `components/help/Explain.tsx` measures the card before paint and flips it above the button when there is no room below; `.ex-pop` scrolls if taller than the screen. CHECKS F23. Incident guide wording now says "an event that went wrong" (user). Patch: /mnt/project-files/patches/help-card-on-screen.patch and .md.
+- Loading screen minimum 4.5 s on the first screen (partner's request, user decided): `utils/splash.ts` `SPLASH_MIN_MS = 4500` (one full cycle of the three splash messages) passed by `firstScreenReady()`; `index.html` `hideSplash(minMs)` keeps 500 ms for every other close (sign-in, notice, errors). Splash tagline now "Your risk posture, in 60 seconds." Checked: after the notice and on reload the splash shows about 4.9 s including the fade; never on sign-in or notice.
 
 **Incomplete:**
-- Run SQL 084 in Supabase (staging, then prod before merge) before the backend deploys.
-- Send real test emails from staging (invite, password reset, public form submit and return) and check them in Gmail and Outlook.
+- Test on staging with real slow and offline networks (DevTools Slow 3G and Offline).
+- Check on a phone with Data Saver on that no page files download until clicked.
+- Check the empty-page guides with a lower role (read-only line, no buttons).
 
 ---
 
-### Session 36: December 2, 2026, Partner Feedback Polish (Follow-ups, Review Window, AI Currency, AI Analysis on Reopen)
+### Session 39: December 13, 2026, Loading Screen and Pulse Use Notice
 
-Built on staging a424212 from the partner's WhatsApp feedback. Pushed to staging at the user's request. No migration.
+Built on staging c2189b2 from the partner's build notes and mockups (Pulse_splash_01 to 03, index-html-splash-snippet). Pushed to staging at the user's request. Migration 086.
 
 **Completed:**
-- Sidebar, page title and help entry: "Owner Follow-up" renamed "Follow-ups" (route `/owner-follow-up` unchanged so emailed and bookmarked links keep working). The Settings tab keeps its name.
-- Follow-ups review window: full modal width (920px) and at most 640px tall; details on the left, the review form on the right from 760px wide, one column on phones. New classes `.modal-review`, `.modal-review-grid` in `index.css`.
-- AI currency: `services/settings.get_ai_config` now returns the workspace `currency` (`tenants.currency_symbol`, default ₦), and `services/settings.ai_system()` builds every AI system prompt (base rules, then the currency rule, then the workspace policy). Used by `ai_incident`, `ai_incident_page`, `ai_unified`, `ai_risk`, `ai_report` and `ai_executive` (which now also gets the workspace policy).
-- Incident AI analysis on reopen: the analysis was already saved on the incident (`ai_impact`, `ai_actions`), but the panel kept a cached copy without it. `IncidentPanel.tsx` now refreshes the incident queries after generating.
-- Tests: `tests/test_ai_currency.py` (5); full suite 385 passed before the new file.
-- Security (found while listing emails): names, descriptions and notes typed by public submitters, submission link users and staff were put into email HTML unescaped, so a public submitter could send live links or markup from the workspace's sender to any address. Escaped in `services/email.py` (public form confirmation, approved, returned, invite, payment receipt, header and footer), `services/submission.py` (received, outcome) and `services/feedback.py`. Tests: `tests/test_email_escape.py` (6, all fail without the fix); full suite 391 passed.
-- Email catalogue for the partner's redesign: /mnt/project-files/emails/SmartRisk-Email-Catalogue.pdf (18 emails, trigger, recipient, subject, template, preview) with each preview's HTML in previews/.
+- `frontend/index.html`: the partner's loading screen with `window.hideSplash()` (at least 500 ms, safety hide at 10 s, still under reduced motion); favicon is the box logo (`public/favicon.svg`). `App.tsx` `SplashHider` hides it at once when signed out, after GET /me when signed in. Gradients kept (decision 2026-12-13).
+- Migration 086 (`086_account_notice.sql` and `_down.sql`): `accounts.notice_version`, `notice_accepted_at`, `notice_accepted_ua`, all nullable so existing users see the notice once.
+- Backend: `settings.CURRENT_NOTICE_VERSION = "1.0"`; GET /me notice fields (`notice_browser` worked out by `profile.browser_label`); POST /api/v1/me/notice (409 on an old version, idempotent with a row lock, NOTICE_ACCEPTED / Account audit row in the active workspace, 20/minute); `onboarding.create_workspace` writes the row for an account that accepted before its first workspace.
+- Frontend: `/notice` page (`pages/PulseNotice.tsx`, outside the layout, tick box with Space and Enter, error keeps the box ticked, 409 reloads the text, `?view=1` read-only), gate `components/layout/RequireNotice.tsx` on every app page and on `/workspaces/create` for accounts with no workspace, notice text per version in `utils/noticeText.ts`, My profile "Notices you've accepted" (version, accepted time, browser, View notice), Audit Log filters gain Account and NOTICE_ACCEPTED, `pl-notice-*` CSS.
+- `docs/SMARTRISK_V2_CHECKS.md`: check F17 (no raw "Network Error" text) and a lessons row.
+- Tests: `tests/test_notice.py` (16), `tests/test_profile.py` adjusted. Full suite 429 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; ruff clean; lint (1 existing warning in `RecycleBinModal.tsx`) and build passed. Browser check at desktop, iPhone 13 and dark mode, screenshots in /mnt/project-files/fixes/splash-notice-screens/. Patch and notes: /mnt/project-files/patches/pulse-splash-notice.patch and .md.
 
 **Incomplete:**
-- Partner's email redesign: waiting for the designs back.
+- Run SQL 086 in Supabase (staging, then prod before merge) before the backend deploys.
+- Google sign-in and accept-invite not tested in the sandbox (same gate); test on staging.
+- The notice is enforced in the frontend only, as specified; the API does not refuse other calls from an account that has not accepted.
 
 ---
 
-### Session 35: December 1, 2026, Owner Response Loop Batches 1 to 5 (Owner Emails, Triggers, Responses, Reminders, Bounces)
+### Session 38: December 12, 2026, Report Builder Uses the Residual Rating for Controlled Risks
 
-Built on staging 30728cc from partner Eddu's brief (29 November 2026). The user is building Feature 2 (close the loop with risk and incident owners) in 5 batches; Feature 1 (AI insight approval) is on hold. Assessment: /mnt/project-files/analysis/owner-loop-assessment.md.
+Built on staging 07df63c from partner feedback (WhatsApp): the report summary said "7 risks are rated High or Critical" while those risks had controls and residuals of 3 to 6. Pushed to staging at the user's request. Migration 085.
 
 **Completed:**
+- `services/risk_status.py`: `has_controls_applied`, `rated_band` and `is_rated_elevated`. Control effectiveness above 0 with a residual on file: the residual's band on the workspace matrix. Otherwise the stored inherent band.
+- `services/report.py`: `_fetch_risks` takes the matrix config and sets each report row's `level`, `level_index`, `is_elevated` from `rated_band`; `inherent_level`, `inherent_level_index`, `inherent_elevated` keep the original. Every block, the PDF and the PPTX follow (summary sentence, KPIs, distribution, top risks, decisions needed, ownership, findings, recommendations). Top risks uses `band_count` (was 5 bands when no matrix was set).
+- `services/report_facts.py` and `services/ai_report.py`: AI facts add `inherent_elevated` (sent as `elevated_before_controls`); a new guard says levels and the elevated count are residual-rated where controls apply.
+- Dashboard and snapshots (user's choice on a decision card): `services/snapshot.count_rated_elevated` is the one elevated count for `dashboard._get_kpis` and `compute_live_kpis`. Migration 085 (`085_snapshot_high_risk_basis.sql` and `_down.sql`) adds `snapshots_monthly.high_risk_basis` ('inherent' on old rows, 'rated' on new). The dashboard delta and the report High Risks arrow compare only rows counted on the same rule.
+- `docs/SMARTRISK_V2_CHECKS.md`: check B17 and a lessons-learned row.
+- Tests: `tests/test_report_rated_band.py` (10). Full suite 413 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; ruff clean. Patch and notes: /mnt/project-files/fixes/report-residual-rating.patch and .md.
 
-**1. Owner emails (migration 078)**
-- `lookups.risk_owner_emails` JSONB {owner name: email}, backfilled from each owner's latest valid risk email; emails already set are kept on rerun.
-- `services/lookup.py`: emails validated (email-validator, no DNS), trimmed and lowercased; blank drops an email; unknown owners rejected; emails of removed owners drop off. `resolve_owner_email` and `owner_email_for` are the one place an owner's email is decided (record email first, then the list).
-- Settings, Risk Configuration: Owner Emails card under Dept/Risk Owner.
-- Tests: `tests/test_owner_emails.py` (7).
-
-**2. Triggers, owner email, send queue, Settings switches (migration 079)**
-- `owner_requests` and `owner_loop_settings` tables (RLS on). `services/owner_loop.py`: 6 triggers (risk escalated or over appetite, action due, incident assigned, high severity, resolution overdue, closure incomplete off by default), de-duplication by event key, 7-day cool-down, self, unreachable, no owner and ended-plan rules.
-- Hooks in `services/risk.py` (create, update; bulk import skipped) and `services/incident.py` (create, update, so promotion from the external link is covered).
-- Jobs: `job_owner_loop_scan` (06:30 UTC daily), `job_owner_loop_send` (every 2 minutes). Email `send_owner_request_email` in `services/email.py`.
-- `GET/PATCH /api/v1/owner-loop/settings`; Settings tab Owner Follow-up.
-- Tests: `tests/test_owner_loop_triggers.py` (17). Stray `owner-loop-batch1-owner-emails.patch` removed from the repo root.
-- The Respond link goes to `/respond/<token>`, built in batch 3.
-
-**3. Owner response page and risk team review (migration 080)**
-- `owner_requests` gains answer, responder name and email, review status, reviewer, review time and note; `incidents.owner_target_date`.
-- Public `GET/POST /api/v1/respond/{token}` (`routes/owner_respond.py`, `services/owner_respond.py`): one-time link, 410 when invalid, used or expired; honeypot; field validation (dates from the workspace's today up to 3 years, http/https links only, money with 2 decimals). Risk answers: accept the action, propose another, already done, not mine. Incident answers: acknowledge, update progress, resolved, not mine.
-- Risk team: `GET /api/v1/owner-loop/responses`, `POST .../{id}/approve` and `.../reject`; page Owner Follow-up (`/owner-follow-up`, sidebar) for users with manage_risks or manage_incidents.
-- Owner changes close the previous owner's queued email and open link; a new owner of a still-escalated risk is asked once.
-- Batch 2 fixes: the send job re-checks the owner before sending, and counts a crashed send so one bad row cannot block the queue.
-- Error log redacts link tokens in paths (`/respond/`, `/submissions/form/`). Incident panel shows the owner's target date.
-- New `docs/SMARTRISK_V2_CHECKS.md`: build, test, browser and security checks (security section adapted from cloudflare/security-audit-skill), plus a lessons-learned log.
-- Tests: `tests/test_owner_respond.py` (32); full suite 336 passed.
-
-**4. Reminders, daily summary, Awaiting owner, Home count (migration 081)**
-- `owner_requests.urgent` (High and Critical incidents) and `prev_token_hash` (the first link stays valid after a reminder). Existing high severity requests backfilled as urgent.
-- `services/working_days.py`: Monday to Friday on the workspace's dates, no holidays yet.
-- Urgent requests still go within 2 minutes. Everything else, and reminders, goes in one summary email per owner at 8 AM workspace time on working days (`job_owner_loop_summary`, hourly, `run_daily_summary`, `send_owner_summary_email`).
-- No answer after 3 working days (1 for urgent): one reminder with a fresh link. No answer after the same again: status awaiting, no more emails.
-- `GET /api/v1/owner-loop/awaiting`, `POST /api/v1/owner-loop/requests/{id}/close` (note required); Owner Follow-up gains the Awaiting owner tab (`?tab=awaiting`). Home shows a line with the count for users who can manage risks or incidents.
-- Dark-mode title colour fixed on Submissions Inbox, Submission Links and Recycle Bin.
-- Tests: `tests/test_owner_loop_reminders.py` (18); one batch 2 job test now expects the summary path; full suite 354 passed.
-
-**5. Bounces, plan-ended pause, edge cases (migration 082)**
-- `owner_requests.email_id` (Resend's id for the email that carried it) and new table `owner_email_bounces` (per workspace, RLS on, API roles revoked).
-- Public `POST /api/v1/webhooks/resend` (`routes/webhooks.py`, `services/resend_webhook.py`): Svix signature checked by hand on the raw body (no new package), 5-minute timestamp window, refuses everything while `RESEND_WEBHOOK_SECRET` is blank. Permanent bounces, complaints and suppressed addresses move that address's open and queued requests to Awaiting owner ("Owner has no working email") and block the address. Temporary bounces and other emails are ignored. Idempotent.
-- A blocked address is used again only when it is entered again for an owner on the owner list (`lookup.patch_lookups`).
-- Plan ended: open links show "This workspace is not active at the moment" and reminders and moves to awaiting stop; both pick up after renewal. Queued requests are still closed as blocked_plan.
-- Reminders re-read the owner's current email from the owner list (or go to the risk team if it is gone or blocked).
-- Email senders now return Resend's id instead of True or False. The Awaiting owner tab text mentions bounced emails (`OwnerFollowUp.tsx`).
-- Removed `owner-loop-batch4-reminders.patch` from the repo root.
-- Tests: `tests/test_owner_loop_bounces.py` (10); full suite 364 passed.
-- Batch 5b (follow-up patch): a new high severity incident sends one email (high severity, not also assigned), and an owner's answer closes their other live requests for the same record (`close_answered_siblings`); those links show "already used". 2 more tests, full suite 366 passed.
-- Batch 5c (follow-up patch): Taxonomy save errors are visible from anywhere: owner emails are checked before saving, the bad field is marked, scrolled to and focused, the error shows in the "unsaved changes" banner and as a toast (`LookupEditor.tsx`, `UnsavedBanner.tsx`, `index.css`).
-- Batch 6 (migration 083): owner answer bell in the top bar (new answers since the user last opened it, newest 20, opens the answer on Owner Follow-up), a count of answers waiting for review on Owner Follow-up in the sidebar, and a Home line. `GET /api/v1/owner-loop/bell`, `POST /api/v1/owner-loop/bell/seen` (`services/owner_respond.bell_feed`, `mark_bell_seen`); Home `owner_awaiting.review_risks` and `review_incidents`. Owner Follow-up opens an answer from `?open=<id>`. Tests: `tests/test_owner_loop_bell.py` (7); full suite 373 passed.
-- Batch 6b (follow-up patch): risk and incident side panels show owner answers waiting for review (`owner_respond.pending_answers`, `owner_answers` on both context responses, `components/ownerLoop/PendingOwnerAnswers.tsx`); the review window picks the owner's suggested owner in advance when it is on the owner list (`OwnerResponseItem.suggested_owner`).
-- Batch 6c (follow-up patch): an Awaiting owner item with no working email takes the owner's email in its window (`POST /api/v1/owner-loop/requests/{id}/owner-email`, manage_settings plus the record type's permission, `owner_respond.set_owner_email`). The email goes on the owner list, its bounce is cleared, and that owner's unreachable items are queued again (urgent within minutes, the rest at 8 AM). Tests: `tests/test_owner_loop_email_fix.py` (6).
-- Batch 6d (follow-up patch): the top bar sits above sticky table headers (z-index 30, was 5), so the bell list and the user menu no longer open under a table header (`index.css`).
-
-**Batches left:** none. Next: the click-by-click test script.
-
-**Incomplete:** run `backend/alembic/versions/sql/078_owner_emails.sql`, `079_owner_requests.sql`, `080_owner_responses.sql`, `081_owner_reminders.sql` and `082_owner_bounces.sql` and `083_owner_answer_bell.sql` in Supabase (staging, then production after main deploys). In Resend, add a webhook to `<API URL>/api/v1/webhooks/resend` (events: email.bounced, email.complained, email.suppressed) and put its signing secret in `RESEND_WEBHOOK_SECRET` on Render (staging, then production).
+**Incomplete:**
+- Run SQL 085 in Supabase (staging, then prod before merge) before the backend deploys. SQL 084 is still outstanding from Session 37.
+- AI narrative with a real Anthropic key not tested in the sandbox: regenerate "Write AI text" on staging and read it.
+- The High Risks arrow on the dashboard and report stays blank until two snapshots counted on the rated band exist (from the next monthly snapshot onward).
+- Register page, Home and the brief still use the stored inherent `is_elevated` flag; not in scope of this fix.
 
 ---
 
