@@ -7,7 +7,11 @@
 
 import { prefetchLikelyPages } from './routeChunks';
 
-type SplashWindow = Window & { showSplash?: () => void; hideSplash?: () => void };
+type SplashWindow = Window & { showSplash?: () => void; hideSplash?: (minMs?: number) => void };
+
+/** The first screen keeps the loading screen up at least this long (partner's choice): one full
+    cycle of its three messages, 1.5 s each, in index.html. Slower loads still wait for the data. */
+export const SPLASH_MIN_MS = 4500;
 
 export const NOTICE_OK_KEY = 'sr-notice-ok';
 
@@ -24,8 +28,9 @@ export function isUngatedPath(path: string): boolean {
 
 let firstScreenDone = false;
 
-export function hideSplash(): void {
-  (window as SplashWindow).hideSplash?.();
+/** Closes the loading screen. Without minMs it closes almost at once (sign-in, notice, errors). */
+export function hideSplash(minMs?: number): void {
+  (window as SplashWindow).hideSplash?.(minMs);
 }
 
 /** Called when the first gated page is about to draw. Shows the loading screen once per page load. */
@@ -37,7 +42,7 @@ export function startFirstScreen(): void {
 export function firstScreenReady(): void {
   if (firstScreenDone) return;
   firstScreenDone = true;
-  hideSplash();
+  hideSplash(SPLASH_MIN_MS);
   prefetchLikelyPages();
 }
 

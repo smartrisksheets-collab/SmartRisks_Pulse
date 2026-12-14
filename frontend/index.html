@@ -50,7 +50,7 @@
   <body>
     <div id="sr-splash" class="sr-idle" role="status" aria-label="Loading SmartRisk Pulse">
       <svg class="sr-mark" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="4" fill="#fff"/><path d="M17 8.5 26 25H8z" fill="#01b88e"/></svg>
-      <div><h1>SmartRisk <span>Pulse</span></h1><p>Your risk picture, in 60 seconds.</p></div>
+      <div><h1>SmartRisk <span>Pulse</span></h1><p>Your risk posture, in 60 seconds.</p></div>
       <div class="sr-track"><span class="sr-bar"></span></div>
       <div class="sr-msgs"><span class="sr-msg">Checking your session</span><span class="sr-msg">Loading your workspace</span><span class="sr-msg">Preparing your Home</span></div>
       <p class="sr-note" id="sr-note" aria-live="polite"></p>
@@ -84,11 +84,14 @@
           clearTimeout(slowTimer);
           slowTimer = setTimeout(function () { slow = true; setNote(); }, SLOW_MS);
         };
-        // Keeps the splash up for at least 500 ms so fast loads don't flicker, then fades it out.
-        window.hideSplash = function () {
+        // Keeps the splash up for at least minMs since it appeared (default 500 ms so fast
+        // loads don't flicker; the first screen passes SPLASH_MIN_MS from src/utils/splash.ts),
+        // then fades it out.
+        window.hideSplash = function (minMs) {
           if (!visible()) return;
           clearTimeout(slowTimer);
-          var wait = Math.max(0, 500 - (Date.now() - shownAt));
+          var min = typeof minMs === 'number' ? minMs : 500;
+          var wait = Math.max(0, min - (Date.now() - shownAt));
           outTimer = setTimeout(function () {
             el.classList.add('sr-out');
             outTimer = setTimeout(function () { el.classList.add('sr-idle'); el.classList.remove('sr-out'); }, 400);

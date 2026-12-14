@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-14: The loading screen stays at least 4.5 s on the first screen after sign-in or reload, so its animation plays once in full (partner's request); tagline says "risk posture".
 - 2026-12-14: Help cards flip above their button when there is no room below and scroll if taller than the screen (CHECKS F23).
 - 2026-12-14: Pages with no data on a new workspace show a guided empty state (what, why, first actions by permission, Help link), wording in utils/emptyGuides.ts (user's choice; CHECKS F22).
 - 2026-12-14: One shared PageLoader (teal ring, "Loading page", the loading screen's slow and offline messages) is the loading state for every page; white spinners are not used on light pages (CHECKS F21).
@@ -2540,3 +2541,9 @@ Why: Direction exactly when users need it, no backend change, and it disappears 
 Raised by: User. A Help card opened from a link near the bottom of the screen ran off the page.
 Chosen: Place below the button when it fits, else above, else pinned to the bottom edge with inner scrolling. Applies to every Help "?" in the app.
 Why: The card is always readable without changing how Help works.
+
+**Decision: Minimum loading screen time 4.5 s (December 14, 2026)**
+Raised by: Partner, through the user. He wants the loading animation shown long enough by default.
+Options: Close as soon as Home is ready (previous, min 500 ms); hold for a fixed minimum.
+Chosen (user): Hold the first screen for at least 4.5 s, one full cycle of the three messages; slower loads still wait for the data. Other closes (sign-in, notice, errors) stay near-instant. The tagline changes from "risk picture" to "risk posture".
+Why: Partner's brand preference; the user accepted the extra wait after discussing it.
