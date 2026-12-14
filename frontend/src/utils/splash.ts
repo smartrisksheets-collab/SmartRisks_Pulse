@@ -48,3 +48,9 @@ export function rememberNotice(accountId: string, accepted: boolean): void {
     else if (localStorage.getItem(NOTICE_OK_KEY) === accountId) localStorage.removeItem(NOTICE_OK_KEY);
   } catch { /* storage blocked: the screen just shows later */ }
 }
+
+/** Page loading messages, the same wording as the loading screen in index.html. */
+export const SLOW_NETWORK_MS = 8000;
+export const LOADING_PAGE_TEXT = 'Loading page';
+export const SLOW_NETWORK_TEXT = 'Network may be slow. Please wait a little longer.';
+export const OFFLINE_TEXT = 'No network. Please check your internet connection.';

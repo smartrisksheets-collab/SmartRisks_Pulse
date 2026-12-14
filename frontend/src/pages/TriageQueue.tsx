@@ -17,6 +17,7 @@ import { useAuthStore } from '../store/authStore';
 import type { RiskSubmissionListItem, TriageStatus, SubmitterUrgency } from '../types/submission';
 import { loadTriageDraft, saveTriageDraft, clearTriageDraft, hasTriageDraft, pruneTriageDrafts } from '../utils/triageDraft';
 import type { TriageDraft, TriageDraftAction } from '../utils/triageDraft';
+import PageLoader from '../components/layout/PageLoader';
 
 interface RiskOption { id: string; description: string; category: string | null; }
 
@@ -236,7 +237,7 @@ export default function TriageQueue() {
         </div>
 
         {isLoading ? (
-          <div style={{ padding: 32, textAlign: 'center' }}><div className="sr-spinner" style={{ margin: '0 auto' }} /></div>
+          <PageLoader />
         ) : !queue?.length ? (
           <div style={{ padding: '24px 16px', color: 'var(--muted)', fontSize: 14 }}>
             No pending submissions.

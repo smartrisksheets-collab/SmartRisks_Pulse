@@ -10,6 +10,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useProfile } from '../../services/profile';
 import { useAuthStore } from '../../store/authStore';
 import { firstScreenReady, rememberNotice, startFirstScreen } from '../../utils/splash';
+import PageLoader from './PageLoader';
 
 function FirstScreen({ waitsForHome, children }: { waitsForHome: boolean; children: ReactNode }) {
   // Before paint, so the page never flashes ahead of the loading screen.
@@ -29,7 +30,7 @@ export default function RequireNotice({ children }: { children: ReactNode }) {
   }, [accountId, required]);
 
   if (isError && !data) return <Navigate to="/notice" state={{ from: location }} replace />;
-  if (!data) return <div className="page-loader"><div className="sr-spinner" /></div>;
+  if (!data) return <PageLoader />;
   if (data.notice_required) return <Navigate to="/notice" state={{ from: location }} replace />;
   return <FirstScreen waitsForHome={location.pathname === '/'}>{children}</FirstScreen>;
 }

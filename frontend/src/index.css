@@ -1581,9 +1581,20 @@ td .triage-draft { margin-left:6px; }
 
 /* ── Page-level lazy load fallback ──────────────────────────────────────── */
 .page-loader {
-  display: flex; align-items: center; justify-content: center;
-  height: 100%; min-height: 320px; width: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  height: 100%; min-height: 320px; width: 100%; padding: 24px; text-align: center;
 }
+.page-loader-ring {
+  width: 36px; height: 36px; border-radius: 50%;
+  border: 3px solid rgba(var(--primary-rgb), .2);
+  border-top-color: var(--primary);
+  animation: spin .9s linear infinite;
+}
+.page-loader-label { font-size: 14px; font-weight: 600; color: var(--text-secondary); }
+.page-loader-note { min-height: 18px; font-size: 13px; color: var(--muted); }
+.page-loader-note.page-loader-offline { color: #dc2626; }
+[data-theme="dark"] .page-loader-note.page-loader-offline { color: #fca5a5; }
+@media (prefers-reduced-motion: reduce) { .page-loader-ring { animation-duration: 2.4s; } }
 
 .spinner {
   width: 14px; height: 14px; border-radius: 50%;

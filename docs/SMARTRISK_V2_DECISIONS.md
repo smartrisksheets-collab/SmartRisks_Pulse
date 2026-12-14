@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-14: One shared PageLoader (teal ring, "Loading page", the loading screen's slow and offline messages) is the loading state for every page; white spinners are not used on light pages (CHECKS F21).
 - 2026-12-14: Router navigations do not use React transitions (useTransitions={false}), so a nav click shows the page spinner at once instead of holding the old page while code downloads (CHECKS F20).
 - 2026-12-14: Only Home and sign-in stay in the main JS file (budget 200 KB gzipped, CHECKS F19); other pages and xlsx load on demand, and likely pages prefetch after the first screen unless Data Saver or 2G.
 - 2026-12-14: Sign-out never waits for the server: POST /auth/logout is sent with keepalive, a "Signing you out" cover shows at once and the page still fully reloads; index.html shows a spinner until the app code runs (user report on 3G).
@@ -2520,3 +2521,9 @@ Raised by: User. On 3G, clicking Users changed the URL but the old page stayed f
 Options: Keep transitions and add a separate pending bar (BrowserRouter exposes no pending state); turn transitions off so the existing page spinner shows.
 Chosen: Turn transitions off, and draw already downloaded pages directly so they never flash the spinner.
 Why: Immediate, familiar feedback with one setting and no new UI.
+
+**Decision: One visible loading state for every page (December 14, 2026)**
+Raised by: User. Pages showed a blank area while loading (the white spinner was invisible on light pages).
+Options: Recolour the old spinner only; a shared PageLoader with label and network messages.
+Chosen: Shared PageLoader in teal with "Loading page", the slow (8 s) and offline messages used by the app loading screen.
+Why: Users always see that something is happening and why it may be slow, with one component to maintain.

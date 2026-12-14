@@ -14,6 +14,7 @@ import {
 } from './utils/routeChunks';
 import { useProfile } from './services/profile';
 import RequireNotice from './components/layout/RequireNotice';
+import PageLoader from './components/layout/PageLoader';
 
 // ── Eager: shell, sign-in flow and Home (the first screens) ──────────────
 import NotFound       from './pages/NotFound';
@@ -54,14 +55,6 @@ const TriageQueue      = lazy(() => import('./pages/TriageQueue'));
 const TokenManager     = lazy(() => import('./pages/TokenManager'));
 const OwnerRespond     = lazy(() => import('./pages/OwnerRespond'));
 const OwnerFollowUp    = lazy(() => import('./pages/OwnerFollowUp'));
-
-function PageLoader() {
-  return (
-    <div className="page-loader">
-      <div className="sr-spinner" />
-    </div>
-  );
-}
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },

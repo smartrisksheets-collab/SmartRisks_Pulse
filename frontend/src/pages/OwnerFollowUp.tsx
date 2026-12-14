@@ -19,6 +19,7 @@ import { formatDate } from '../utils/format';
 import { useCanDo } from '../utils/permissions';
 import { OWNER_AWAITING_PILL, OWNER_BELL_KEY, OWNER_FOLLOWUP_TABS, OWNER_REVIEW_PILL } from '../types/ownerLoop';
 import type { OwnerAwaitingItem, OwnerFollowUpTab, OwnerResponseItem } from '../types/ownerLoop';
+import PageLoader from '../components/layout/PageLoader';
 
 const KEY = ['owner-loop', 'responses'] as const;
 const AWAITING_KEY = ['owner-loop', 'awaiting'] as const;
@@ -151,7 +152,7 @@ function ReviewModal({ item, onClose }: { item: OwnerResponseItem; onClose: () =
 }
 
 const LOADING = (
-  <div style={{ padding: 32, textAlign: 'center' }}><div className="sr-spinner" style={{ margin: '0 auto' }} /></div>
+  <PageLoader />
 );
 
 function AnswersPanel({ pendingOnly }: { pendingOnly: boolean }) {
