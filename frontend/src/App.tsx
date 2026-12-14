@@ -7,7 +7,7 @@ import type { Permissions } from './types/auth';
 import type { ModuleKey } from './types/api';
 import { ToastProvider } from './components/layout/Toast';
 import { applyCachedBrandColors } from './utils/brand';
-import { hideSplash } from './utils/splash';
+import { hideSplash, isUngatedPath } from './utils/splash';
 import { useProfile } from './services/profile';
 import RequireNotice from './components/layout/RequireNotice';
 
@@ -80,13 +80,15 @@ function RequireNoticeBeforeSetup({ children }: { children: React.ReactNode }) {
   return <RequireNotice>{children}</RequireNotice>;
 }
 
-// Hides the index.html loading screen once the session check is done: at once
-// when signed out, after GET /me when signed in (it decides the notice).
+// The loading screen never stays up when signed out, on pages outside the notice
+// gate, or while the notice (or a failed /me) is shown. Gated pages close it
+// through RequireNotice and Home (utils/splash).
 function SplashHider() {
   const token = useAuthStore(s => s.token);
+  const { pathname } = useLocation();
   const { data, isError } = useProfile();
-  const ready = !token || !!data || isError;
-  useEffect(() => { if (ready) hideSplash(); }, [ready]);
+  const close = !token || isUngatedPath(pathname) || (isError && !data) || !!data?.notice_required;
+  useEffect(() => { if (close) hideSplash(); }, [close, pathname]);
   return null;
 }
 

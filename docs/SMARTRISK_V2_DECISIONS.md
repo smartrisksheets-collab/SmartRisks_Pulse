@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-14: The loading screen shows once per page load, after sign-in and the notice, and stays until the first page is ready (Home's data); no time cut-off, with slow (8 s) and offline messages. Never on the sign-in page (user's choice).
 - 2026-12-13: Every signed-in account accepts a one-time Pulse use notice (version in settings.CURRENT_NOTICE_VERSION, text per version in src/utils/noticeText.ts), recorded per account on accounts (migration 086) and in the Audit Log as NOTICE_ACCEPTED / Account.
 - 2026-12-13: New sign-ups accept the notice before setup Step 1; its Audit Log row is written to the first workspace the account creates (user's choice, option A).
 - 2026-12-13: The app-start loading screen keeps the partner's navy radial fade and teal bar gradients, the second named gradient exception after the Home greeting (user's choice).
@@ -2489,3 +2490,12 @@ Raised by: Claude. The partner's splash uses a navy radial fade and a teal fadin
 Options: Solid navy and a solid bar; keep the gradients as a named exception.
 Chosen: Keep them (user). Second named exception after the Home greeting sky fade; nowhere else.
 Why: The partner designed it this way and it shows only while the app starts.
+
+---
+
+## Session 40: December 14, 2026: Loading Screen Once, Until Home Loads
+
+**Decision: Loading screen after sign-in, until Home has loaded (December 14, 2026)**
+Raised by: User, after testing Session 39 (the screen showed at app open, before sign-in, and hid after the session check or 10 s).
+Chosen (user): Sign in, notice if not accepted, then the loading screen until the first page is ready (Home's data or error; any other page when it opens), shown once per page load and never on the sign-in page or other ungated pages. The 10 s cut-off is removed; after 8 s it says the network may be slow, and while offline it says there is no network. A reload by an account that accepted the notice shows it at once (browser key sr-notice-ok); after a version bump that account sees it once before the notice.
+Why: The user wants the screen to cover the real wait for Home and to explain a slow or missing connection instead of guessing a time.

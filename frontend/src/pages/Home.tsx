@@ -2,7 +2,7 @@
 // The 60-second view: verdict, four tiles, what to do next, where the risk sits,
 // the executive brief and recent activity. A new workspace sees the setup view instead.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Compass } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
@@ -19,6 +19,7 @@ import SetupView from '../components/home/SetupView';
 import { TOUR_STEPS, incidentPath, initialsOf, localDateLine, riskPath } from '../components/home/links';
 import { useProfile } from '../services/profile';
 import { SETUP_STATUS_LABEL } from '../utils/setupSteps';
+import { firstScreenReady } from '../utils/splash';
 
 // The verdict sentence comes from the backend as "<workspace name> is <status>. ...".
 // The hero reads it as "<organization>'s risk posture is <status>." with the opening in bold.
@@ -54,6 +55,9 @@ export default function Home() {
 
   const [tour, setTour] = useState(-1);
   const closeTour = () => setTour(-1);
+  // The loading screen after sign-in stays up until Home has its data (or its error).
+  const homeSettled = !!data || isError;
+  useEffect(() => { if (homeSettled) firstScreenReady(); }, [homeSettled]);
 
   if (isLoading) {
     return <div className="pl-app pl-an-page"><p className="pl-caption" role="status">Loading your Home…</p></div>;

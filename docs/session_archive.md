@@ -4,6 +4,29 @@ Older session summaries moved out of `SMARTRISK_V2_BUILD.md`, which keeps only t
 
 ---
 
+### Session 37: December 8, 2026, Partner Email Redesign (18 Emails), EXT Reference, Workspace Logo on Owner Reply and PIN Pages
+
+Built on staging 311fef8 from the partner's 18 email designs (/mnt/project-files/emails/redesign/). Pushed to staging at the user's request, together with the workspace logo fix. Migration 084.
+
+**Completed:**
+- New `backend/app/services/email_layout.py`: one card for every email (header, 4px teal bar, body parts, footer with the reason and the company line). Workspace emails (public form, submission link, invite, escalation, owner follow-ups, brief, report) lead with the workspace logo from Settings (first letter on teal when none) and name; SmartRisk appears only in the footer. Password reset and set, trial ended, payment receipt (workspace name as a badge) and internal emails (Ask Pulse gaps, feedback) stay SmartRisk-branded. Every part escapes its text; `safe_colour()` keeps report colours from the request out of style attributes.
+- `services/email.py`, `services/submission.py` (submission link emails), `services/feedback.py` rebuilt on the layout. Callers pass the workspace logo (`external.py`, `submission.py`, `user.py`, `owner_loop.py`, `scheduler/jobs.py`, `routes/reports.py`, brief via `BriefMeta.logo_url`).
+- Migration 084 (`084_external_reference.sql` and `_down.sql`): `external_submissions.reference` (EXT-YYYY-NNNN), backfilled per workspace in date order, unique per workspace, id counter scope `external` seeded. New public submissions take the next number (`external._next_reference`, workspace local year); it shows in emails 01 to 03 and in the submit response (`reference`).
+- Returned public submission: the button is "Submit again" and opens the same public form (`/external/risk` or `/external/incident?workspace_id=`).
+- Report email: tiles, posture and summary only from the report data (executive-dashboard KPIs, else only the block figures present); posture cells only when present. Brief: tiles from the payload (updates, top band count, new incidents), the elevated risk action kept as a note, and the button now uses the app address (`FRONTEND_URL`) instead of the fixed `app.smartrisksheets.com`.
+- Escalation email now has the incident title, owner and an "Open the incident" link (`/incidents?incident=<id>`).
+- Workspace logo fix: owner reply page (`OwnerRespond.tsx`, `RespondView.logo_url`) and Workspace PIN page (`VerifyPin.tsx`, `WorkspaceResponse.logo_url`) show the workspace logo instead of a fixed SR badge.
+- Tests: `tests/test_email_redesign.py` (10), `tests/test_workspace_logo.py`, owner loop fakes accept `logo_url`. Full suite 403 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; SQL 084 run twice on seeded rows (backfill EXT-2025-0001, EXT-2026-0002, counter 2). Frontend lint (1 existing warning in `RecycleBinModal.tsx`) and build passed.
+- Previews of all 18 built emails (desktop and phone): /mnt/project-files/emails/redesign-built/.
+- "Owner Follow-up" now reads "Follow-up" everywhere it shows: the Settings tab and its title and messages (`Settings.tsx`, `OwnerLoopSettings.tsx`), the owner reply page subtitle (`OwnerRespond.tsx`), the help entry (`help_registry.py`) and the audit and error text in `owner_loop.py`. Route `/owner-follow-up` and code names unchanged.
+- Top bar bell dropdown: heading "Owner answers" now reads "Notifications", the link "See all notifications", with matching button and screen reader labels and empty text (`NotificationBell.tsx`).
+
+**Incomplete:**
+- Run SQL 084 in Supabase (staging, then prod before merge) before the backend deploys.
+- Send real test emails from staging (invite, password reset, public form submit and return) and check them in Gmail and Outlook.
+
+---
+
 ### Session 36: December 2, 2026, Partner Feedback Polish (Follow-ups, Review Window, AI Currency, AI Analysis on Reopen)
 
 Built on staging a424212 from the partner's WhatsApp feedback. Pushed to staging at the user's request. No migration.

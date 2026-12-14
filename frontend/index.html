@@ -6,13 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Smartrisk Pulse</title>
     <!-- App-start loading screen. Plain HTML and CSS so it shows before the bundle loads.
-         src/App.tsx (SplashHider) calls window.hideSplash() once the session check is done.
+         It shows once per page load: at start only for a signed-in account that has accepted the notice
+         (sr-notice-ok), otherwise after sign-in and the notice (src/utils/splash.ts showSplash), and it stays
+         until the first page is ready (hideSplash). No time cut-off: after 8 s it says the network may be slow,
+         and while the device is offline it says so.
          The navy fade and teal bar gradients are a named exception to the no-gradient rule (2026-12-13). -->
     <style>
       #sr-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;
         background:radial-gradient(1200px 600px at 50% 38%,#26316a 0%,#1F2854 55%,#18204a 100%);color:#fff;
         font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;transition:opacity .35s ease}
       #sr-splash.sr-out{opacity:0;pointer-events:none}
+      #sr-splash.sr-idle{display:none}
       #sr-splash .sr-mark{width:88px;height:88px;border-radius:10px;animation:srPulse 1.8s ease-in-out infinite}
       #sr-splash h1{margin:0;font-size:40px;font-weight:800;letter-spacing:-.02em;text-align:center}
       #sr-splash h1 span{color:#2fd4a7}
@@ -20,6 +24,8 @@
       #sr-splash .sr-track{position:relative;width:260px;height:4px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:18px}
       #sr-splash .sr-bar{position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,#01b88e,transparent);animation:srBar 1.4s ease-in-out infinite}
       #sr-splash .sr-msgs{position:relative;width:260px;height:20px;font-size:14px;color:#c9d2e6;text-align:center}
+      #sr-splash .sr-note{min-height:22px;margin:0;max-width:320px;padding:0 16px;font-size:14px;line-height:1.5;text-align:center;color:#fcd34d}
+      #sr-splash .sr-note.sr-offline{color:#fca5a5}
       #sr-splash .sr-msg{position:absolute;inset:0;opacity:0;animation:srMsg 4.5s linear infinite}
       #sr-splash .sr-msg:nth-child(2){animation-delay:1.5s}#sr-splash .sr-msg:nth-child(3){animation-delay:3s}
       #sr-splash footer{position:absolute;bottom:32px;left:0;right:0;text-align:center;font-size:12.5px;color:#8f9bb8}
@@ -30,28 +36,66 @@
     </style>
   </head>
   <body>
-    <div id="sr-splash" role="status" aria-label="Loading SmartRisk Pulse">
+    <div id="sr-splash" class="sr-idle" role="status" aria-label="Loading SmartRisk Pulse">
       <svg class="sr-mark" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="4" fill="#fff"/><path d="M17 8.5 26 25H8z" fill="#01b88e"/></svg>
       <div><h1>SmartRisk <span>Pulse</span></h1><p>Your risk picture, in 60 seconds.</p></div>
       <div class="sr-track"><span class="sr-bar"></span></div>
       <div class="sr-msgs"><span class="sr-msg">Checking your session</span><span class="sr-msg">Loading your workspace</span><span class="sr-msg">Preparing your Home</span></div>
+      <p class="sr-note" id="sr-note" aria-live="polite"></p>
       <footer>SmartRisk Sheets Technologies Limited · RC 9170218 · NDPC/DCP/12625</footer>
     </div>
     <script>
-      // Keeps the splash up for at least 500 ms so fast loads don't flicker, then fades it out.
       (function () {
-        var shownAt = Date.now();
+        var el = document.getElementById('sr-splash');
+        var note = document.getElementById('sr-note');
+        var SLOW_MS = 8000;
+        var shownAt = 0, slowTimer = 0, outTimer = 0, slow = false;
+
+        function setNote() {
+          if (!navigator.onLine) {
+            note.textContent = 'No network. Please check your internet connection.';
+            note.className = 'sr-note sr-offline';
+          } else {
+            note.textContent = slow ? 'Network may be slow. Please wait a little longer.' : '';
+            note.className = 'sr-note';
+          }
+        }
+        function visible() { return !el.classList.contains('sr-idle') && !el.classList.contains('sr-out'); }
+
+        window.showSplash = function () {
+          if (visible()) return;
+          clearTimeout(outTimer);
+          el.classList.remove('sr-idle', 'sr-out');
+          shownAt = Date.now();
+          slow = false;
+          setNote();
+          clearTimeout(slowTimer);
+          slowTimer = setTimeout(function () { slow = true; setNote(); }, SLOW_MS);
+        };
+        // Keeps the splash up for at least 500 ms so fast loads don't flicker, then fades it out.
         window.hideSplash = function () {
-          var el = document.getElementById('sr-splash');
-          if (!el) return;
+          if (!visible()) return;
+          clearTimeout(slowTimer);
           var wait = Math.max(0, 500 - (Date.now() - shownAt));
-          setTimeout(function () {
+          outTimer = setTimeout(function () {
             el.classList.add('sr-out');
-            setTimeout(function () { el.remove(); }, 400);
+            outTimer = setTimeout(function () { el.classList.add('sr-idle'); el.classList.remove('sr-out'); }, 400);
           }, wait);
         };
-        // Safety net: never leave the splash up longer than 10 seconds.
-        setTimeout(function () { window.hideSplash(); }, 10000);
+        window.addEventListener('offline', setNote);
+        window.addEventListener('online', setNote);
+
+        // Show at once only for a signed-in account that already accepted the notice,
+        // so the sign-in page and the notice never sit behind it.
+        try {
+          var auth = JSON.parse(localStorage.getItem('sr-auth') || 'null');
+          var sub = auth && auth.state && auth.state.token && auth.state.claims && auth.state.claims.sub;
+          // Same list as UNGATED_PATHS in src/utils/splash.ts.
+          var path = location.pathname;
+          var ungated = path === '/workspaces' || ['/login', '/register', '/forgot-password', '/reset-password', '/external/',
+            '/submit/', '/respond/', '/accept-invite', '/expired', '/verify-pin', '/notice'].some(function (p) { return path.indexOf(p) === 0; });
+          if (sub && !ungated && localStorage.getItem('sr-notice-ok') === sub) window.showSplash();
+        } catch (e) { /* no splash */ }
       })();
     </script>
     <div id="root"></div>

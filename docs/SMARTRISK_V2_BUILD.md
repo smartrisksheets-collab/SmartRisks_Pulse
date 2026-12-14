@@ -3,7 +3,7 @@
 **Product:** SmartRisk Pulse v2
 **Stack:** FastAPI + React + Supabase + Render + Vercel
 **Setup document:** SMARTRISK_V2_SETUP.md
-**Last updated:** December 13, 2026
+**Last updated:** December 14, 2026
  
 ---
  
@@ -16,8 +16,22 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 39, December 13, 2026: app-start loading screen and one-time Pulse use notice with the My profile record (migration 086), pushed to staging. Previous: Session 38, December 12, 2026: Report Builder rates controlled risks on their residual band (migration 085). Previous: Session 37, December 8, 2026: partner email redesign, EXT reference (migration 084). Sessions 36 and older are in `docs/session_archive.md`.
-**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 086 (and 084, 085 if still outstanding) in Supabase staging before the backend deploys, then on staging sign in as an existing user (loading screen, notice, back to the page), register a new account (notice before Step 1, finish setup, check the Audit Log row), accept an invite and sign in with Google (both must see the notice), and check My profile, Notices you've accepted. Earlier checks still open: Report Builder High or Critical count against the register's Residual column, real test emails in Gmail and Outlook, logo on the owner reply and PIN pages.
+**Status:** Session 40, December 14, 2026: loading screen shows once after sign-in and the notice until Home has loaded, with slow and offline messages (frontend only), pushed to staging. Previous: Session 39, December 13, 2026: loading screen and one-time Pulse use notice (migration 086). Previous: Session 38, December 12, 2026: Report Builder residual rating (migration 085). Sessions 37 and older are in `docs/session_archive.md`.
+**Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 086 (and 084, 085 if still outstanding) in Supabase staging before the backend deploys, then on staging open /login (no loading screen), sign in (notice if not accepted, then the loading screen until Home loads), try Slow 3G and Offline in DevTools for the two messages, register a new account (notice before Step 1, finish setup, check the Audit Log row), accept an invite and sign in with Google (both must see the notice), and check My profile, Notices you've accepted. Earlier checks still open: Report Builder High or Critical count against the register's Residual column, real test emails in Gmail and Outlook, logo on the owner reply and PIN pages.
+
+---
+
+### Session 40: December 14, 2026, Loading Screen Once, Until Home Loads
+
+Built on staging 4b54b5b from the user's flow (sign in, notice, loading screen, Home). Pushed to staging at the user's request. Frontend only, no migration.
+
+**Completed:**
+- `frontend/index.html`: splash starts hidden; `window.showSplash()` added, `hideSplash()` keeps the element; 10 s cut-off removed; message line for slow network (8 s) and offline/online; at start shown only for a signed-in account that accepted the notice (`sr-notice-ok`) and not on ungated pages.
+- `utils/splash.ts`: `startFirstScreen`, `firstScreenReady`, `rememberNotice`, `isUngatedPath`. `RequireNotice.tsx` opens the screen before the first gated page draws (ready at once unless the page is Home) and records acceptance per account. `Home.tsx` closes it when its data or error arrives. `App.tsx` `SplashHider` closes it when signed out, on ungated pages and while the notice or a failed /me shows.
+- Checks: lint (1 existing warning) and build passed; browser check of sign-in (no splash), notice (no splash), splash until held Home data, slow and offline messages, page change, reload with and without acceptance; screenshots in /mnt/project-files/fixes/splash-once-screens/. Patch and notes: /mnt/project-files/patches/splash-once-until-home.patch and .md.
+
+**Incomplete:**
+- Test on staging with real slow and offline networks (DevTools Slow 3G and Offline).
 
 ---
 
@@ -57,29 +71,6 @@ Built on staging 07df63c from partner feedback (WhatsApp): the report summary sa
 - AI narrative with a real Anthropic key not tested in the sandbox: regenerate "Write AI text" on staging and read it.
 - The High Risks arrow on the dashboard and report stays blank until two snapshots counted on the rated band exist (from the next monthly snapshot onward).
 - Register page, Home and the brief still use the stored inherent `is_elevated` flag; not in scope of this fix.
-
----
-
-### Session 37: December 8, 2026, Partner Email Redesign (18 Emails), EXT Reference, Workspace Logo on Owner Reply and PIN Pages
-
-Built on staging 311fef8 from the partner's 18 email designs (/mnt/project-files/emails/redesign/). Pushed to staging at the user's request, together with the workspace logo fix. Migration 084.
-
-**Completed:**
-- New `backend/app/services/email_layout.py`: one card for every email (header, 4px teal bar, body parts, footer with the reason and the company line). Workspace emails (public form, submission link, invite, escalation, owner follow-ups, brief, report) lead with the workspace logo from Settings (first letter on teal when none) and name; SmartRisk appears only in the footer. Password reset and set, trial ended, payment receipt (workspace name as a badge) and internal emails (Ask Pulse gaps, feedback) stay SmartRisk-branded. Every part escapes its text; `safe_colour()` keeps report colours from the request out of style attributes.
-- `services/email.py`, `services/submission.py` (submission link emails), `services/feedback.py` rebuilt on the layout. Callers pass the workspace logo (`external.py`, `submission.py`, `user.py`, `owner_loop.py`, `scheduler/jobs.py`, `routes/reports.py`, brief via `BriefMeta.logo_url`).
-- Migration 084 (`084_external_reference.sql` and `_down.sql`): `external_submissions.reference` (EXT-YYYY-NNNN), backfilled per workspace in date order, unique per workspace, id counter scope `external` seeded. New public submissions take the next number (`external._next_reference`, workspace local year); it shows in emails 01 to 03 and in the submit response (`reference`).
-- Returned public submission: the button is "Submit again" and opens the same public form (`/external/risk` or `/external/incident?workspace_id=`).
-- Report email: tiles, posture and summary only from the report data (executive-dashboard KPIs, else only the block figures present); posture cells only when present. Brief: tiles from the payload (updates, top band count, new incidents), the elevated risk action kept as a note, and the button now uses the app address (`FRONTEND_URL`) instead of the fixed `app.smartrisksheets.com`.
-- Escalation email now has the incident title, owner and an "Open the incident" link (`/incidents?incident=<id>`).
-- Workspace logo fix: owner reply page (`OwnerRespond.tsx`, `RespondView.logo_url`) and Workspace PIN page (`VerifyPin.tsx`, `WorkspaceResponse.logo_url`) show the workspace logo instead of a fixed SR badge.
-- Tests: `tests/test_email_redesign.py` (10), `tests/test_workspace_logo.py`, owner loop fakes accept `logo_url`. Full suite 403 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; SQL 084 run twice on seeded rows (backfill EXT-2025-0001, EXT-2026-0002, counter 2). Frontend lint (1 existing warning in `RecycleBinModal.tsx`) and build passed.
-- Previews of all 18 built emails (desktop and phone): /mnt/project-files/emails/redesign-built/.
-- "Owner Follow-up" now reads "Follow-up" everywhere it shows: the Settings tab and its title and messages (`Settings.tsx`, `OwnerLoopSettings.tsx`), the owner reply page subtitle (`OwnerRespond.tsx`), the help entry (`help_registry.py`) and the audit and error text in `owner_loop.py`. Route `/owner-follow-up` and code names unchanged.
-- Top bar bell dropdown: heading "Owner answers" now reads "Notifications", the link "See all notifications", with matching button and screen reader labels and empty text (`NotificationBell.tsx`).
-
-**Incomplete:**
-- Run SQL 084 in Supabase (staging, then prod before merge) before the backend deploys.
-- Send real test emails from staging (invite, password reset, public form submit and return) and check them in Gmail and Outlook.
 
 ---
 
