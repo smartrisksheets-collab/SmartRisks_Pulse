@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-14: Router navigations do not use React transitions (useTransitions={false}), so a nav click shows the page spinner at once instead of holding the old page while code downloads (CHECKS F20).
 - 2026-12-14: Only Home and sign-in stay in the main JS file (budget 200 KB gzipped, CHECKS F19); other pages and xlsx load on demand, and likely pages prefetch after the first screen unless Data Saver or 2G.
 - 2026-12-14: Sign-out never waits for the server: POST /auth/logout is sent with keepalive, a "Signing you out" cover shows at once and the page still fully reloads; index.html shows a spinner until the app code runs (user report on 3G).
 - 2026-12-14: The loading screen shows once per page load, after sign-in and the notice, and stays until the first page is ready (Home's data); no time cut-off, with slow (8 s) and offline messages. Never on the sign-in page (user's choice).
@@ -2513,3 +2514,9 @@ Raised by: User. The first Analytics click on 3G was slow; one 264 KB gzipped ma
 Options: Leave as is (pages cache after the first visit); lazy-load pages only; lazy-load pages and xlsx plus prefetch likely pages after the first screen.
 Chosen (user approved): Lazy-load every page except Home and sign-in, load xlsx only on import, prefetch likely pages one at a time when idle, by module and permission, skipped on Data Saver or 2G. Main file budget 200 KB gzipped (CHECKS F19).
 Why: Faster sign-in page and first clicks on slow networks without spending data for users who limit it.
+
+**Decision: Nav clicks show feedback at once (December 14, 2026)**
+Raised by: User. On 3G, clicking Users changed the URL but the old page stayed for 1 to 2 s, inviting repeat clicks.
+Options: Keep transitions and add a separate pending bar (BrowserRouter exposes no pending state); turn transitions off so the existing page spinner shows.
+Chosen: Turn transitions off, and draw already downloaded pages directly so they never flash the spinner.
+Why: Immediate, familiar feedback with one setting and no new UI.

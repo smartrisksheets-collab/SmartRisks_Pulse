@@ -9,8 +9,8 @@ import { ToastProvider } from './components/layout/Toast';
 import { applyCachedBrandColors } from './utils/brand';
 import { hideSplash, isUngatedPath } from './utils/splash';
 import {
-  loadAnalytics, loadCreateWorkspace, loadIncidentFormPage, loadIncidents,
-  loadReportBuilder, loadRiskFormPage, loadRiskRegister, loadSettings,
+  AnalyticsPage, CreateWorkspacePage, IncidentFormPagePage, IncidentsPage,
+  ReportBuilderPage, RiskFormPagePage, RiskRegisterPage, SettingsPage,
 } from './utils/routeChunks';
 import { useProfile } from './services/profile';
 import RequireNotice from './components/layout/RequireNotice';
@@ -34,14 +34,14 @@ import Home           from './pages/Home';
 applyCachedBrandColors();
 
 // ── Lazy: heavy or infrequently visited pages ─────────────────────────────
-const RiskRegister     = lazy(loadRiskRegister);
-const Incidents        = lazy(loadIncidents);
-const RiskFormPage     = lazy(loadRiskFormPage);
-const IncidentFormPage = lazy(loadIncidentFormPage);
-const CreateWorkspace  = lazy(loadCreateWorkspace);
-const ReportBuilder    = lazy(loadReportBuilder);
-const Analytics        = lazy(loadAnalytics);
-const Settings         = lazy(loadSettings);
+const RiskRegister     = RiskRegisterPage;
+const Incidents        = IncidentsPage;
+const RiskFormPage     = RiskFormPagePage;
+const IncidentFormPage = IncidentFormPagePage;
+const CreateWorkspace  = CreateWorkspacePage;
+const ReportBuilder    = ReportBuilderPage;
+const Analytics        = AnalyticsPage;
+const Settings         = SettingsPage;
 const Frameworks       = lazy(() => import('./pages/Frameworks'));
 const Help             = lazy(() => import('./pages/Help'));
 const MyProfile        = lazy(() => import('./pages/MyProfile'));
@@ -132,7 +132,7 @@ export default function App() {
   const appContent = (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-      <BrowserRouter>
+      <BrowserRouter useTransitions={false}>
         <SplashHider />
         <Routes>
           <Route path="/login"           element={<Login />} />

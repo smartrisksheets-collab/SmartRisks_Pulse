@@ -95,6 +95,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F17 | A request that gets no answer (offline, aborted) shows "Network error. Please check your connection and try again.", never axios's raw "Network Error" text. |
 | F18 | A full page move (sign out, forced reload) never waits on a network call first and never leaves a blank screen: show feedback at once, and index.html shows a spinner until the app code runs. Test on throttled "Slow 3G" against a production build. |
 | F19 | The main JS file stays under 200 KB gzipped (`dist/assets/index-*.js` after `npm run build`). Pages other than Home and sign-in load as their own files (React.lazy), and heavy libraries (xlsx) load only when used. Check the size after every build that adds an import. |
+| F20 | A nav click gives feedback within 100 ms on Slow 3G: the active link and page spinner change at once (BrowserRouter useTransitions={false}), and a page already downloaded draws with no spinner flash. |
 
 ## G. Browser check (every new screen or email)
 
@@ -187,3 +188,4 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-13 | F17 | The Pulse notice showed axios's raw "Network Error" when the accept call got no answer (sandbox browser check). The page now maps it to the plain message. |
 | 2026-12-14 | F18 | Sign-out on slow 3G sat on a blank screen: it awaited POST /auth/logout, then reloaded with nothing drawn until the app code downloaded (user report). Now it signs out at once (logout sent with keepalive), covers the page with "Signing you out", and index.html shows a spinner. |
 | 2026-12-14 | F19 | First Analytics click on 3G felt slow (user report): one 264 KB gzipped main file held every page plus xlsx (about 875 KB source). Pages and xlsx now load on demand, and likely pages prefetch after the first screen unless Data Saver or 2G. |
+| 2026-12-14 | F20 | On 3G, clicking Users changed the URL but kept the old page for 1 to 2 s (user report): React Router 7 runs each navigation as a React transition, which holds the old screen while the new page code downloads. Transitions are off, and loaded pages skip React.lazy's one-frame suspend. |

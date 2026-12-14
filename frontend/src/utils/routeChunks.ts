@@ -1,18 +1,36 @@
 // src/utils/routeChunks.ts
-// Page loaders for pages that are downloaded on demand. App.tsx builds its lazy
-// routes from these, and prefetchLikelyPages() calls the same loaders, so a
-// prefetch fills exactly the file the route will ask for.
+// Pages that are downloaded on demand. App.tsx renders the *Page components, and
+// prefetchLikelyPages() calls the same loaders, so a prefetch fills exactly the
+// file the route will ask for.
 
+import { createElement, lazy, useState, type ComponentType } from 'react';
 import { useAuthStore } from '../store/authStore';
 
-export const loadRiskRegister = () => import('../pages/RiskRegister');
-export const loadIncidents = () => import('../pages/Incidents');
-export const loadRiskFormPage = () => import('../pages/RiskFormPage');
-export const loadIncidentFormPage = () => import('../pages/IncidentFormPage');
-export const loadCreateWorkspace = () => import('../pages/CreateWorkspace');
-export const loadAnalytics = () => import('../pages/Analytics');
-export const loadReportBuilder = () => import('../pages/ReportBuilder');
-export const loadSettings = () => import('../pages/Settings');
+interface PageModule { default: ComponentType }
+
+// A lazy page whose code, once downloaded (by a click or a prefetch), draws at once.
+// React.lazy alone suspends for one frame even when the file is already here, and
+// with router transitions off that frame would flash the page spinner.
+function definePage(importer: () => Promise<PageModule>): [ComponentType, () => Promise<PageModule>] {
+  let loaded: ComponentType | null = null;
+  const load = () => importer().then(m => { loaded = m.default; return m; });
+  const Lazy = lazy(load);
+  function Page() {
+    // Chosen once per mount, so a page never swaps component type (and loses state) mid-life.
+    const [Ready] = useState(() => loaded);
+    return createElement(Ready ?? Lazy);
+  }
+  return [Page, load];
+}
+
+export const [RiskRegisterPage, loadRiskRegister] = definePage(() => import('../pages/RiskRegister'));
+export const [IncidentsPage, loadIncidents] = definePage(() => import('../pages/Incidents'));
+export const [RiskFormPagePage, loadRiskFormPage] = definePage(() => import('../pages/RiskFormPage'));
+export const [IncidentFormPagePage, loadIncidentFormPage] = definePage(() => import('../pages/IncidentFormPage'));
+export const [CreateWorkspacePage, loadCreateWorkspace] = definePage(() => import('../pages/CreateWorkspace'));
+export const [AnalyticsPage, loadAnalytics] = definePage(() => import('../pages/Analytics'));
+export const [ReportBuilderPage, loadReportBuilder] = definePage(() => import('../pages/ReportBuilder'));
+export const [SettingsPage, loadSettings] = definePage(() => import('../pages/Settings'));
 
 interface NetworkInformationLike { saveData?: boolean; effectiveType?: string }
 
