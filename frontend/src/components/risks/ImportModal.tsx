@@ -1,7 +1,6 @@
 // src/components/risks/ImportModal.tsx
 
 import { useState, useRef, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import type { BulkImportRow, BulkImportResult } from '../../types/risk';
 import { useLookups } from '../../hooks/useLookups';
 import { useFeedbackStore } from '../../store/feedbackStore';
@@ -142,8 +141,10 @@ export default function ImportModal({ open, onClose, onImport }: Props) {
       return;
     }
     const reader = new FileReader();
-    reader.onload = (e) => {
+    // xlsx is large, so it downloads only when a file is actually imported.
+    reader.onload = async (e) => {
       try {
+        const XLSX = await import('xlsx');
         const wb  = XLSX.read(new Uint8Array(e.target?.result as ArrayBuffer), { type: 'array', cellDates: true });
         const ws  = wb.Sheets[wb.SheetNames[0]];
         const data = XLSX.utils.sheet_to_json<Record<string, string>>(ws, { defval: '', raw: false });

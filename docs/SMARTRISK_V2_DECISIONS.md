@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-14: Only Home and sign-in stay in the main JS file (budget 200 KB gzipped, CHECKS F19); other pages and xlsx load on demand, and likely pages prefetch after the first screen unless Data Saver or 2G.
 - 2026-12-14: Sign-out never waits for the server: POST /auth/logout is sent with keepalive, a "Signing you out" cover shows at once and the page still fully reloads; index.html shows a spinner until the app code runs (user report on 3G).
 - 2026-12-14: The loading screen shows once per page load, after sign-in and the notice, and stays until the first page is ready (Home's data); no time cut-off, with slow (8 s) and offline messages. Never on the sign-in page (user's choice).
 - 2026-12-13: Every signed-in account accepts a one-time Pulse use notice (version in settings.CURRENT_NOTICE_VERSION, text per version in src/utils/noticeText.ts), recorded per account on accounts (migration 086) and in the Audit Log as NOTICE_ACCEPTED / Account.
@@ -2506,3 +2507,9 @@ Raised by: User. Signing out on 3G left a blank screen for a long time.
 Options: Navigate inside the app without a reload; keep the full reload but stop waiting and show feedback.
 Chosen: Keep the full reload so no signed-out account's data stays in memory; send the logout call with keepalive (it still revokes the refresh token), cover the page with "Signing you out" at once, and draw a spinner from index.html until the app code runs.
 Why: Instant feedback on any network without weakening sign-out.
+
+**Decision: Split pages out of the main file and prefetch likely pages (December 14, 2026)**
+Raised by: User. The first Analytics click on 3G was slow; one 264 KB gzipped main file held every page plus xlsx.
+Options: Leave as is (pages cache after the first visit); lazy-load pages only; lazy-load pages and xlsx plus prefetch likely pages after the first screen.
+Chosen (user approved): Lazy-load every page except Home and sign-in, load xlsx only on import, prefetch likely pages one at a time when idle, by module and permission, skipped on Data Saver or 2G. Main file budget 200 KB gzipped (CHECKS F19).
+Why: Faster sign-in page and first clicks on slow networks without spending data for users who limit it.

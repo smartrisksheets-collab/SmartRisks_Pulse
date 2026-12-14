@@ -94,6 +94,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F15 | A count shown in more than one place (bell, sidebar, Home) comes from one backend query, and every action that changes it (approve, reject, mark seen) refreshes all of them. |
 | F17 | A request that gets no answer (offline, aborted) shows "Network error. Please check your connection and try again.", never axios's raw "Network Error" text. |
 | F18 | A full page move (sign out, forced reload) never waits on a network call first and never leaves a blank screen: show feedback at once, and index.html shows a spinner until the app code runs. Test on throttled "Slow 3G" against a production build. |
+| F19 | The main JS file stays under 200 KB gzipped (`dist/assets/index-*.js` after `npm run build`). Pages other than Home and sign-in load as their own files (React.lazy), and heavy libraries (xlsx) load only when used. Check the size after every build that adds an import. |
 
 ## G. Browser check (every new screen or email)
 
@@ -185,3 +186,4 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-12 | B5, B17 | Report Builder called controlled risks High or Critical from their inherent band, so the summary said 7 high risks whose residuals were 3 to 6 (partner report). Reports now rate through `rated_band`. Top risks also assumed 5 bands when no matrix was set; now uses `band_count`. Dashboard KPI and snapshots count with `snapshot.count_rated_elevated` (migration 085). |
 | 2026-12-13 | F17 | The Pulse notice showed axios's raw "Network Error" when the accept call got no answer (sandbox browser check). The page now maps it to the plain message. |
 | 2026-12-14 | F18 | Sign-out on slow 3G sat on a blank screen: it awaited POST /auth/logout, then reloaded with nothing drawn until the app code downloaded (user report). Now it signs out at once (logout sent with keepalive), covers the page with "Signing you out", and index.html shows a spinner. |
+| 2026-12-14 | F19 | First Analytics click on 3G felt slow (user report): one 264 KB gzipped main file held every page plus xlsx (about 875 KB source). Pages and xlsx now load on demand, and likely pages prefetch after the first screen unless Data Saver or 2G. |

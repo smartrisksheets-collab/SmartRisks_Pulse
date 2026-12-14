@@ -5,6 +5,8 @@
 // index.html shows it at start only for a signed-in account that already
 // accepted the notice (NOTICE_OK_KEY holds that account's id).
 
+import { prefetchLikelyPages } from './routeChunks';
+
 type SplashWindow = Window & { showSplash?: () => void; hideSplash?: () => void };
 
 export const NOTICE_OK_KEY = 'sr-notice-ok';
@@ -33,8 +35,10 @@ export function startFirstScreen(): void {
 
 /** Called when that first page has what it needs. Later pages never show the loading screen. */
 export function firstScreenReady(): void {
+  if (firstScreenDone) return;
   firstScreenDone = true;
   hideSplash();
+  prefetchLikelyPages();
 }
 
 /** Remembers whether this account accepted the notice, so a reload can show the loading screen at once. */

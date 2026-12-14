@@ -8,10 +8,14 @@ import type { ModuleKey } from './types/api';
 import { ToastProvider } from './components/layout/Toast';
 import { applyCachedBrandColors } from './utils/brand';
 import { hideSplash, isUngatedPath } from './utils/splash';
+import {
+  loadAnalytics, loadCreateWorkspace, loadIncidentFormPage, loadIncidents,
+  loadReportBuilder, loadRiskFormPage, loadRiskRegister, loadSettings,
+} from './utils/routeChunks';
 import { useProfile } from './services/profile';
 import RequireNotice from './components/layout/RequireNotice';
 
-// ── Eager: shell, auth flow, and the two most-visited app pages ──────────
+// ── Eager: shell, sign-in flow and Home (the first screens) ──────────────
 import NotFound       from './pages/NotFound';
 import PageShell      from './components/layout/PageShell';
 import Login          from './pages/Login';
@@ -20,24 +24,24 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword  from './pages/ResetPassword';
 import WorkspacePicker from './pages/WorkspacePicker';
 import VerifyPin      from './pages/VerifyPin';
-import CreateWorkspace from './pages/CreateWorkspace';
 import SetupReady     from './pages/SetupReady';
 import AcceptInvite   from './pages/AcceptInvite';
 import PlanExpired    from './pages/PlanExpired';
 import PulseNotice    from './pages/PulseNotice';
 import Home           from './pages/Home';
-import RiskRegister   from './pages/RiskRegister';
-import RiskFormPage   from './pages/RiskFormPage';
-import IncidentFormPage from './pages/IncidentFormPage';
-import Incidents      from './pages/Incidents';
 
 // Apply the last workspace colors before React draws anything, so pages do not flash teal.
 applyCachedBrandColors();
 
 // ── Lazy: heavy or infrequently visited pages ─────────────────────────────
-const ReportBuilder    = lazy(() => import('./pages/ReportBuilder'));
-const Analytics        = lazy(() => import('./pages/Analytics'));
-const Settings         = lazy(() => import('./pages/Settings'));
+const RiskRegister     = lazy(loadRiskRegister);
+const Incidents        = lazy(loadIncidents);
+const RiskFormPage     = lazy(loadRiskFormPage);
+const IncidentFormPage = lazy(loadIncidentFormPage);
+const CreateWorkspace  = lazy(loadCreateWorkspace);
+const ReportBuilder    = lazy(loadReportBuilder);
+const Analytics        = lazy(loadAnalytics);
+const Settings         = lazy(loadSettings);
 const Frameworks       = lazy(() => import('./pages/Frameworks'));
 const Help             = lazy(() => import('./pages/Help'));
 const MyProfile        = lazy(() => import('./pages/MyProfile'));
@@ -149,7 +153,7 @@ export default function App() {
           } />
 
           <Route path="/workspaces/create" element={
-            <RequireToken><RequireNoticeBeforeSetup><CreateWorkspace /></RequireNoticeBeforeSetup></RequireToken>
+            <RequireToken><RequireNoticeBeforeSetup><Suspense fallback={<PageLoader />}><CreateWorkspace /></Suspense></RequireNoticeBeforeSetup></RequireToken>
           } />
 
           <Route path="/workspaces/ready" element={
