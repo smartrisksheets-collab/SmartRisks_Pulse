@@ -98,6 +98,7 @@ read 2026-12-01). Section S adapts its method and vulnerability classes to this 
 | F20 | A nav click gives feedback within 100 ms on Slow 3G: the active link and page spinner change at once (BrowserRouter useTransitions={false}), and a page already downloaded draws with no spinner flash. |
 | F21 | Every loading state is visible on its own background in light and dark mode: use `PageLoader` (teal ring, "Loading page", slow and offline messages) or `.page-loader-ring`, never a white spinner on a light page. |
 | F22 | A page with no data in a new workspace shows an `EmptyGuide` (what it is, why it matters, first actions by permission, Help link), with wording in `utils/emptyGuides.ts`. It shows only when the workspace truly has none (not when filters hide rows) and goes away once data exists. |
+| F23 | Every popover or floating card stays fully on screen: it flips above its button when there is no room below, and scrolls inside if taller than the screen. Check with the trigger near the bottom edge and on a short phone screen. |
 
 ## G. Browser check (every new screen or email)
 
@@ -193,3 +194,4 @@ service). Fix confirmed gaps immediately with a migration and targeted code, nev
 | 2026-12-14 | F20 | On 3G, clicking Users changed the URL but kept the old page for 1 to 2 s (user report): React Router 7 runs each navigation as a React transition, which holds the old screen while the new page code downloads. Transitions are off, and loaded pages skip React.lazy's one-frame suspend. |
 | 2026-12-14 | F21 | Pages looked blank while loading (user report): `.sr-spinner` is white, so on light pages the spinner was invisible. Replaced by PageLoader and a teal ring on 8 screens. |
 | 2026-12-14 | F22 | New users on an empty workspace saw one-line "No ... yet" messages with no direction (user feedback). Added guided empty states on Risk Register, Incidents, Analytics, Report Builder and Users. |
+| 2026-12-14 | F23 | The Help card (Explain) always opened 8 px below its button, so near the bottom of the screen it ran off the page (user report on the empty-page guide link). It now measures itself and flips above. |

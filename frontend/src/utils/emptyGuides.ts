@@ -31,7 +31,7 @@ export const EMPTY_GUIDES = {
   },
   incidents: {
     title: 'Record incidents as they happen',
-    what: 'An incident is something that went wrong, or nearly did: a loss, an outage, a fraud attempt, a complaint.',
+    what: 'An incident is an event that went wrong, or nearly did: a loss, an outage, a fraud attempt, a complaint.',
     why: 'Linking incidents to risks shows which risks are actually happening, and feeds your Analytics.',
     readOnly: 'Incidents appear here once someone with access logs them.',
     helpId: 'incident-workflow',

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -32,6 +32,21 @@ export default function Explain({ id, variant = 'inline', label }: ExplainProps)
       console.warn(`[help] no entry for id "${id}"`);
     }
   }, [entries, entry, id]);
+
+  // Keep the card on screen: below the button when it fits, otherwise above it,
+  // otherwise pinned to the bottom edge (the card scrolls if taller than the screen).
+  // Runs before paint, so the card never shows off screen first.
+  useLayoutEffect(() => {
+    const pop = popRef.current;
+    const r = btnRef.current?.getBoundingClientRect();
+    if (!pos || !pop || !r) return;
+    const h = pop.offsetHeight;
+    const below = r.bottom + 8;
+    const above = r.top - 8 - h;
+    const maxTop = window.innerHeight - HELP_POP_GUTTER - h;
+    const top = below <= maxTop ? below : above >= HELP_POP_GUTTER ? above : Math.max(HELP_POP_GUTTER, maxTop);
+    pop.style.setProperty('--ex-top', `${top}px`);
+  }, [pos]);
 
   useEffect(() => {
     if (!open) return;
