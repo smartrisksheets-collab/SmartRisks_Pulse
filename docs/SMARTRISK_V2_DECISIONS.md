@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-14: Pages with no data on a new workspace show a guided empty state (what, why, first actions by permission, Help link), wording in utils/emptyGuides.ts (user's choice; CHECKS F22).
 - 2026-12-14: One shared PageLoader (teal ring, "Loading page", the loading screen's slow and offline messages) is the loading state for every page; white spinners are not used on light pages (CHECKS F21).
 - 2026-12-14: Router navigations do not use React transitions (useTransitions={false}), so a nav click shows the page spinner at once instead of holding the old page while code downloads (CHECKS F20).
 - 2026-12-14: Only Home and sign-in stay in the main JS file (budget 200 KB gzipped, CHECKS F19); other pages and xlsx load on demand, and likely pages prefetch after the first screen unless Data Saver or 2G.
@@ -2527,3 +2528,9 @@ Raised by: User. Pages showed a blank area while loading (the white spinner was 
 Options: Recolour the old spinner only; a shared PageLoader with label and network messages.
 Chosen: Shared PageLoader in teal with "Loading page", the slow (8 s) and offline messages used by the app loading screen.
 Why: Users always see that something is happening and why it may be slow, with one component to maintain.
+
+**Decision: Guided empty states for new workspaces (December 14, 2026)**
+Raised by: User. A fresh account showed one-line "No ... yet" messages that did not tell users what to do.
+Options: Guided empty states; guided states plus recurring page tips; leave as is.
+Chosen (user, after mockups): Guided empty states on Risk Register, Incidents, Analytics, Report Builder and Users, shown only while the workspace has no data for that page.
+Why: Direction exactly when users need it, no backend change, and it disappears on its own.

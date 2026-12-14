@@ -11,11 +11,13 @@ import { withBold } from '../../utils/richText';
 interface ExplainProps {
   id:       string;
   variant?: 'inline' | 'corner';
+  /** Show this text as a link instead of the small ? button. */
+  label?: string;
 }
 
 interface PopPos { top: number; left: number; }
 
-export default function Explain({ id, variant = 'inline' }: ExplainProps) {
+export default function Explain({ id, variant = 'inline', label }: ExplainProps) {
   const { data: entries } = useHelpEntries();
   const perms    = useAuthStore(s => s.claims?.permissions ?? null);
   const navigate = useNavigate();
@@ -76,12 +78,12 @@ export default function Explain({ id, variant = 'inline' }: ExplainProps) {
       <button
         ref={btnRef}
         type="button"
-        className="ex-btn"
-        aria-label={`What is ${entry.title}?`}
+        className={label ? 'ex-btn ex-btn-text' : 'ex-btn'}
+        aria-label={label ? undefined : `What is ${entry.title}?`}
         aria-expanded={open}
         onClick={toggle}
       >
-        ?
+        {label ?? '?'}
       </button>
 
       {pos && createPortal(

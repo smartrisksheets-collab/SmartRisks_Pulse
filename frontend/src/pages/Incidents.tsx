@@ -7,7 +7,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { MoreHorizontal, Plus } from 'lucide-react';
+import { MoreHorizontal, Plus, ShieldAlert } from 'lucide-react';
+import EmptyGuide from '../components/ui/EmptyGuide';
+import { EMPTY_GUIDES } from '../utils/emptyGuides';
 import { useIncidents, invalidateIncidentQueries } from '../hooks/useIncidents';
 import { useIncidentSeverity } from '../hooks/useIncidentSeverity';
 import { useLookups } from '../hooks/useLookups';
@@ -332,7 +334,16 @@ export default function Incidents() {
 
         {!loading && incidents.length === 0 && (
           <div className="pl-rr-empty">
-            {filtersActive ? (
+            {c && c.all === 0 && !search && !category && !severity && !owner ? (
+              <EmptyGuide
+                guide={EMPTY_GUIDES.incidents}
+                icon={ShieldAlert}
+                actions={canManage ? [
+                  { label: 'Log an incident', to: '/incidents/new' },
+                  { label: 'Share reporting link', onClick: () => setShowLink(true) },
+                ] : []}
+              />
+            ) : filtersActive ? (
               <>
                 <p className="pl-item-title">No incidents match</p>
                 <p className="pl-caption">Try another view or clear the filters.</p>
