@@ -3,7 +3,7 @@
 **Product:** SmartRisk Pulse v2
 **Stack:** FastAPI + React + Supabase + Render + Vercel
 **Setup document:** SMARTRISK_V2_SETUP.md
-**Last updated:** December 14, 2026
+**Last updated:** December 15, 2026
  
 ---
  
@@ -16,10 +16,24 @@ At the end of every session Claude outputs a fresh version of this file with all
 ---
  
 **Phase:** Product polish and hardening. Pulse UI redesign rolled out. Onboarding redesign built (setup status, 3-step wizard with server draft, My profile, join by email domain, SmartRisk suggested appetite). Control effectiveness scale switch still locked pending staging tests.
-**Status:** Session 40, December 14, 2026: loading screen shows once after sign-in and the notice until Home has loaded, with slow and offline messages, plus faster first page clicks via lazy pages and prefetch (frontend only), pushed to staging. Previous: Session 39, December 13, 2026: loading screen and one-time Pulse use notice (migration 086). Previous: Session 38, December 12, 2026: Report Builder residual rating (migration 085). Sessions 37 and older are in `docs/session_archive.md`.
+**Status:** Session 41, December 15, 2026: Setup status adds Email briefings and Follow-up steps (8 steps), Home "Invite people" button renamed "Invite Team", pushed to staging and merged to main. Previous: Session 40, December 14, 2026: loading screen shows once after sign-in and the notice until Home has loaded, with slow and offline messages, plus faster first page clicks via lazy pages and prefetch (frontend only), pushed to staging. Previous: Session 39, December 13, 2026: loading screen and one-time Pulse use notice (migration 086). Sessions 38 and older are in `docs/session_archive.md`.
 **Next action:** Begin next session by reading SMARTRISK_V2_SETUP.md, SMARTRISK_V2_DECISIONS.md, then this file. First task: run SQL 086 (and 084, 085 if still outstanding) in Supabase staging before the backend deploys, then on staging open /login (no loading screen), sign in (notice if not accepted, then the loading screen until Home loads), try Slow 3G and Offline in DevTools for the two messages, register a new account (notice before Step 1, finish setup, check the Audit Log row), accept an invite and sign in with Google (both must see the notice), and check My profile, Notices you've accepted. Earlier checks still open: Report Builder High or Critical count against the register's Residual column, real test emails in Gmail and Outlook, logo on the owner reply and PIN pages.
 
 ---
+
+### Session 41: December 15, 2026, Setup Status Adds Email Briefings and Follow-up, "Invite Team"
+
+Built on staging 297bd22 from the partner's screenshots (What's left panel and Home setup cards). Pushed to staging and merged to main at the user's request. No migration, no new endpoint.
+
+**Completed:**
+- Setup status has two new steps after "Invite your risk owners": "Set up email briefings" (key `briefings`, done when the daily brief is on and has at least one recipient) and "Turn on follow-up" (key `followup`, done when at least one Dept/Risk Owner on the list has a saved email). Both apply to every module mix, so a full workspace has 8 steps and an incident-only one has 5.
+- `backend/app/services/brief.py`: new `brief_set_up(ws)`, the one rule for "the brief will send"; `scheduler/jobs.py` `job_brief_send` now uses it instead of its own two checks.
+- `backend/app/services/lookup.py`: new `saved_owner_emails(row)` (emails for owners still on the list, same cleaning as GET /lookups).
+- `backend/app/services/home.py`: `build_setup` takes `briefings` and `followup`; `get_home` reads the whole lookups row once. `schemas/home.py` HomeSetup gains `briefings` and `followup`.
+- `frontend/src/types/home.ts` and `utils/setupSteps.ts`: new step keys and copy. Briefings links to Settings, Risk Brief; Follow-up links to Settings, Taxonomy (owner emails) with a second button to Settings, Follow-up. Both need manage_settings; others see the admin note. Home "Invite people" button renamed "Invite Team".
+- Tests: `tests/test_home.py` counts updated (6 to 8 steps) and two new tests (brief needs switch and recipient; follow-up ignores emails for owners no longer on the list).
+- Checks: ruff passed; 431 backend tests passed on fresh PostgreSQL 16; tsc, lint (1 existing warning) and build passed; browser check of Home cards and What's left panel at desktop, phone width and dark mode, open and done states.
+- Note: workspaces that were at 100% will see Setup status again in the top bar until they set up the brief and owner emails.
 
 ### Session 40: December 14, 2026, Loading Screen Once, Until Home Loads
 
@@ -62,24 +76,6 @@ Built on staging c2189b2 from the partner's build notes and mockups (Pulse_splas
 - The notice is enforced in the frontend only, as specified; the API does not refuse other calls from an account that has not accepted.
 
 ---
-
-### Session 38: December 12, 2026, Report Builder Uses the Residual Rating for Controlled Risks
-
-Built on staging 07df63c from partner feedback (WhatsApp): the report summary said "7 risks are rated High or Critical" while those risks had controls and residuals of 3 to 6. Pushed to staging at the user's request. Migration 085.
-
-**Completed:**
-- `services/risk_status.py`: `has_controls_applied`, `rated_band` and `is_rated_elevated`. Control effectiveness above 0 with a residual on file: the residual's band on the workspace matrix. Otherwise the stored inherent band.
-- `services/report.py`: `_fetch_risks` takes the matrix config and sets each report row's `level`, `level_index`, `is_elevated` from `rated_band`; `inherent_level`, `inherent_level_index`, `inherent_elevated` keep the original. Every block, the PDF and the PPTX follow (summary sentence, KPIs, distribution, top risks, decisions needed, ownership, findings, recommendations). Top risks uses `band_count` (was 5 bands when no matrix was set).
-- `services/report_facts.py` and `services/ai_report.py`: AI facts add `inherent_elevated` (sent as `elevated_before_controls`); a new guard says levels and the elevated count are residual-rated where controls apply.
-- Dashboard and snapshots (user's choice on a decision card): `services/snapshot.count_rated_elevated` is the one elevated count for `dashboard._get_kpis` and `compute_live_kpis`. Migration 085 (`085_snapshot_high_risk_basis.sql` and `_down.sql`) adds `snapshots_monthly.high_risk_basis` ('inherent' on old rows, 'rated' on new). The dashboard delta and the report High Risks arrow compare only rows counted on the same rule.
-- `docs/SMARTRISK_V2_CHECKS.md`: check B17 and a lessons-learned row.
-- Tests: `tests/test_report_rated_band.py` (10). Full suite 413 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; ruff clean. Patch and notes: /mnt/project-files/fixes/report-residual-rating.patch and .md.
-
-**Incomplete:**
-- Run SQL 085 in Supabase (staging, then prod before merge) before the backend deploys. SQL 084 is still outstanding from Session 37.
-- AI narrative with a real Anthropic key not tested in the sandbox: regenerate "Write AI text" on staging and read it.
-- The High Risks arrow on the dashboard and report stays blank until two snapshots counted on the rated band exist (from the next monthly snapshot onward).
-- Register page, Home and the brief still use the stored inherent `is_elevated` flag; not in scope of this fix.
 
 ---
 

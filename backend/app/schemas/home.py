@@ -53,7 +53,7 @@ class HomeFocus(BaseModel):
 
 
 class HomeSetupStep(BaseModel):
-    # workspace | matrix | appetite | risks | incidents | team
+    # workspace | matrix | appetite | risks | incidents | team | briefings | followup
     key: str
     done: bool = False
 
@@ -64,6 +64,10 @@ class HomeSetup(BaseModel):
     risks: bool = False
     incidents: bool = False
     team: bool = False
+    # Daily brief switched on with a recipient (brief.brief_set_up).
+    briefings: bool = False
+    # At least one risk owner has a saved email (Taxonomy, Dept/Risk Owner).
+    followup: bool = False
     # Setup status: the steps that apply to this workspace's modules, in order,
     # and the share done. Home, the top bar pill and the Ready screen all read these.
     steps: list[HomeSetupStep] = Field(default_factory=list)

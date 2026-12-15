@@ -46,6 +46,15 @@ from app.services.snapshot import get_daily_deltas
 # ── constants ──────────────────────────────────────────────────────────────
 
 
+# ── set up check ───────────────────────────────────────────────────────────
+
+
+def brief_set_up(ws: dict[str, object]) -> bool:
+    """The one rule for "the daily brief will send": switched on with at least one recipient.
+    The scheduler and Setup status both read this."""
+    return ws.get("brief_enabled", "off") == "on" and bool(str(ws.get("brief_recipients") or "").strip())
+
+
 # ── entry point ────────────────────────────────────────────────────────────
 
 
@@ -938,4 +947,4 @@ def _incident_to_dict(i: Incident) -> dict:
         "category":    str(i.category or ""),
         "reported_at": str(i.reported_at or ""),
         "status":      str(i.status or ""),
-    }
+    }

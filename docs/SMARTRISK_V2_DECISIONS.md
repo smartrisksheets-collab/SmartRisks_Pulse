@@ -8,6 +8,7 @@ Plain English record of every significant decision made during the build, who ra
 
 One line per decision, newest first. Started November 16, 2026. Decisions before Session 29 are in the log below, by session.
 
+- 2026-12-15: Setup status adds "Set up email briefings" (brief on with a recipient) and "Turn on follow-up" (an owner on the list has an email), 8 steps in all; Home button "Invite people" becomes "Invite Team" (partner's request).
 - 2026-12-14: The loading screen stays at least 4.5 s on the first screen after sign-in or reload, so its animation plays once in full (partner's request); tagline says "risk posture".
 - 2026-12-14: Help cards flip above their button when there is no room below and scroll if taller than the screen (CHECKS F23).
 - 2026-12-14: Pages with no data on a new workspace show a guided empty state (what, why, first actions by permission, Help link), wording in utils/emptyGuides.ts (user's choice; CHECKS F22).
@@ -2547,3 +2548,9 @@ Raised by: Partner, through the user. He wants the loading animation shown long 
 Options: Close as soon as Home is ready (previous, min 500 ms); hold for a fixed minimum.
 Chosen (user): Hold the first screen for at least 4.5 s, one full cycle of the three messages; slower loads still wait for the data. Other closes (sign-in, notice, errors) stay near-instant. The tagline changes from "risk picture" to "risk posture".
 Why: Partner's brand preference; the user accepted the extra wait after discussing it.
+
+**Decision: Email briefings and Follow-up join Setup status (December 15, 2026)**
+Raised by: Partner, through the user, from the What's left panel.
+Options: Add the two steps after inviting risk owners; leave setup at 6 steps.
+Chosen: Two new steps for every workspace. Email briefings is done when the daily brief is switched on and has at least one recipient, the same rule the scheduler sends on (brief.brief_set_up). Follow-up is done when at least one Dept/Risk Owner on the list has a saved email (lookup.saved_owner_emails), because the owner loop cannot email anyone without one. The Home "Invite people" button is renamed "Invite Team".
+Why: Both features need an admin to set them up before they do anything, so they belong in the list that guides setup. Workspaces already at 100% see Setup status again until these two are done.

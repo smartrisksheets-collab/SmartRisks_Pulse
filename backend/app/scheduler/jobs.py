@@ -485,7 +485,7 @@ async def job_brief_send() -> None:
     Weekend guard: skips Saturday and Sunday.
     Source: BriefEmailService.gs runBriefSend + _sendBriefForWorkspace_.
     """
-    from app.services.brief import build_brief_payload
+    from app.services.brief import brief_set_up, build_brief_payload
     from app.services.email import build_brief_html, build_brief_subject, send_brief_email
 
     now = datetime.now(timezone.utc)
@@ -496,11 +496,7 @@ async def job_brief_send() -> None:
     for tenant in tenants:
         ws: dict = dict(tenant.workspace_settings or {})  # type: ignore[arg-type]
 
-        if ws.get("brief_enabled", "off") != "on":
-            continue
-
-        recipients = str(ws.get("brief_recipients") or "").strip()
-        if not recipients:
+        if not brief_set_up(ws):
             continue
 
         # Local time in the workspace's time zone. An unknown zone falls back to UTC.
@@ -523,6 +519,7 @@ async def job_brief_send() -> None:
         if local.hour != config_hour:
             continue
 
+        recipients = str(ws.get("brief_recipients") or "")
         recipient_list = [e.strip() for e in recipients.split(",") if e.strip()]
         if not recipient_list:
             continue
