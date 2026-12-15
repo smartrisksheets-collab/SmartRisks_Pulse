@@ -117,6 +117,13 @@ def _clean_emails(raw: object, owners: list[str]) -> dict[str, str]:
     }
 
 
+def saved_owner_emails(row: Lookup | None) -> dict[str, str]:
+    """Owner emails saved for owners still on the list. Setup status reads this."""
+    if row is None:
+        return {}
+    return _clean_emails(row.risk_owner_emails, _effective_list('risk_owner', row.risk_owner))
+
+
 def _validate_emails(emails: dict[str, str], owners: list[str]) -> dict[str, str]:
     """Normalise a patch of owner emails. Blank drops the email. Unknown owners and bad addresses are rejected."""
     unknown = sorted(k for k in emails if k not in owners)
@@ -340,4 +347,4 @@ async def patch_lookups(
 
     await db.flush()
     await db.refresh(row)
-    return _merge_defaults(row)
+    return _merge_defaults(row)

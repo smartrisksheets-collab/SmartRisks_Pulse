@@ -4,6 +4,24 @@ Older session summaries moved out of `SMARTRISK_V2_BUILD.md`, which keeps only t
 
 ---
 
+### Session 38: December 12, 2026, Report Builder Uses the Residual Rating for Controlled Risks
+
+Built on staging 07df63c from partner feedback (WhatsApp): the report summary said "7 risks are rated High or Critical" while those risks had controls and residuals of 3 to 6. Pushed to staging at the user's request. Migration 085.
+
+**Completed:**
+- `services/risk_status.py`: `has_controls_applied`, `rated_band` and `is_rated_elevated`. Control effectiveness above 0 with a residual on file: the residual's band on the workspace matrix. Otherwise the stored inherent band.
+- `services/report.py`: `_fetch_risks` takes the matrix config and sets each report row's `level`, `level_index`, `is_elevated` from `rated_band`; `inherent_level`, `inherent_level_index`, `inherent_elevated` keep the original. Every block, the PDF and the PPTX follow (summary sentence, KPIs, distribution, top risks, decisions needed, ownership, findings, recommendations). Top risks uses `band_count` (was 5 bands when no matrix was set).
+- `services/report_facts.py` and `services/ai_report.py`: AI facts add `inherent_elevated` (sent as `elevated_before_controls`); a new guard says levels and the elevated count are residual-rated where controls apply.
+- Dashboard and snapshots (user's choice on a decision card): `services/snapshot.count_rated_elevated` is the one elevated count for `dashboard._get_kpis` and `compute_live_kpis`. Migration 085 (`085_snapshot_high_risk_basis.sql` and `_down.sql`) adds `snapshots_monthly.high_risk_basis` ('inherent' on old rows, 'rated' on new). The dashboard delta and the report High Risks arrow compare only rows counted on the same rule.
+- `docs/SMARTRISK_V2_CHECKS.md`: check B17 and a lessons-learned row.
+- Tests: `tests/test_report_rated_band.py` (10). Full suite 413 passed on a fresh database; migration upgrade, downgrade one, upgrade passed; ruff clean. Patch and notes: /mnt/project-files/fixes/report-residual-rating.patch and .md.
+
+**Incomplete:**
+- Run SQL 085 in Supabase (staging, then prod before merge) before the backend deploys. SQL 084 is still outstanding from Session 37.
+- AI narrative with a real Anthropic key not tested in the sandbox: regenerate "Write AI text" on staging and read it.
+- The High Risks arrow on the dashboard and report stays blank until two snapshots counted on the rated band exist (from the next monthly snapshot onward).
+- Register page, Home and the brief still use the stored inherent `is_elevated` flag; not in scope of this fix.
+
 ### Session 37: December 8, 2026, Partner Email Redesign (18 Emails), EXT Reference, Workspace Logo on Owner Reply and PIN Pages
 
 Built on staging 311fef8 from the partner's 18 email designs (/mnt/project-files/emails/redesign/). Pushed to staging at the user's request, together with the workspace logo fix. Migration 084.

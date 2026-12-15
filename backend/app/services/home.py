@@ -35,8 +35,10 @@ from app.schemas.home import (
 )
 from app.services import owner_loop
 from app.services.account_name import first_name_of
+from app.services.brief import brief_set_up
 from app.services.clock import day_part, local_now, zone_name
 from app.services.dashboard import get_dashboard
+from app.services.lookup import saved_owner_emails
 from app.services.incident_severity import (
     _OPEN_STATUSES as OPEN_STATUSES,
     get_severity_ranks,
@@ -126,6 +128,8 @@ def build_setup(
     risks: bool,
     incidents: bool,
     team: bool,
+    briefings: bool = False,
+    followup: bool = False,
 ) -> HomeSetup:
     """The one place Setup status is worked out. Steps for a module the
     workspace does not use are left out, so the percent only counts what applies."""
@@ -134,7 +138,7 @@ def build_setup(
         flags += [("matrix", matrix), ("appetite", appetite), ("risks", risks)]
     if has_incident:
         flags.append(("incidents", incidents))
-    flags.append(("team", team))
+    flags += [("team", team), ("briefings", briefings), ("followup", followup)]
 
     done = sum(1 for _, ok in flags if ok)
     total = len(flags)
@@ -144,6 +148,8 @@ def build_setup(
         risks=risks,
         incidents=incidents,
         team=team,
+        briefings=briefings,
+        followup=followup,
         steps=[HomeSetupStep(key=k, done=ok) for k, ok in flags],
         done_count=done,
         total=total,
@@ -352,9 +358,10 @@ async def get_home(
 
     # Matrix and categories count as done once the workspace has saved its own
     # category list. The matrix itself always has the SmartRisk default.
-    saved_categories = (await db.execute(
-        select(Lookup.category).where(Lookup.tenant_id == tenant_id)
+    lookup_row = (await db.execute(
+        select(Lookup).where(Lookup.tenant_id == tenant_id)
     )).scalar_one_or_none()
+    saved_categories = lookup_row.category if lookup_row is not None else None
     setup = build_setup(
         has_risk=has_risk,
         has_incident=has_incident,
@@ -363,6 +370,8 @@ async def get_home(
         risks=data.kpis.total_risks > 0,
         incidents=data.total_incidents.count > 0,
         team=members > 1,
+        briefings=brief_set_up(dict(tenant.workspace_settings or {})) if tenant is not None else False,  # type: ignore[arg-type]
+        followup=bool(saved_owner_emails(lookup_row)),
     )
 
     awaiting = await owner_loop.team_counts(db, tenant_id)

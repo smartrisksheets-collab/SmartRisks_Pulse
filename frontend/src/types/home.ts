@@ -37,7 +37,8 @@ export interface HomeIncidentRow {
   tags: string[];
 }
 
-export type SetupStepKey = 'workspace' | 'matrix' | 'appetite' | 'risks' | 'incidents' | 'team';
+export type SetupStepKey =
+  | 'workspace' | 'matrix' | 'appetite' | 'risks' | 'incidents' | 'team' | 'briefings' | 'followup';
 
 export interface HomeSetupStep {
   key: SetupStepKey;
@@ -51,6 +52,8 @@ export interface HomeSetup {
   risks: boolean;
   incidents: boolean;
   team: boolean;
+  briefings: boolean;
+  followup: boolean;
   steps: HomeSetupStep[];
   done_count: number;
   total: number;
